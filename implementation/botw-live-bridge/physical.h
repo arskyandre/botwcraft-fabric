@@ -261,6 +261,9 @@ static DWORD WINAPI thread(void*){
 }
 static void start(){
     int value=0;std::ifstream(directory+"/background.txt")>>value;background=value==1;
+    // lab/control-at-start.txt 1 (the release's launcher): Minecraft's control is wished from the start, as if F8
+    // had been pressed; the claim then waits for readiness as a press would.
+    int atStart=0;std::ifstream(directory+"/control-at-start.txt")>>atStart;if(atStart==1)wanted=true;
     auto t=CreateThread(nullptr,0,thread,nullptr,0,nullptr);if(t)CloseHandle(t);
     if(background.load()){t=CreateThread(nullptr,0,injected,nullptr,0,nullptr);if(t)CloseHandle(t);}
     event("{\"event\":\"physical_background\",\"on\":%d}",int(background.load()));

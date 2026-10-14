@@ -29,7 +29,7 @@ try {
     }
     Run-Tracked @($gxx,'-std=c++23','-O2','-w','-static-libgcc','-static-libstdc++',"-I$Headers/include",'native_check.cpp','-o','build/native_check.exe')
     Run-Tracked @((Join-Path $PSScriptRoot 'build/native_check.exe'))
-    Run-Tracked @($gxx,'-std=c++23','-O2','-Wall','-Wextra','-Wno-missing-field-initializers','-shared','-static-libgcc','-static-libstdc++',"-I$Headers/include",'probe.cpp','-o','build/botw_live_bridge.dll')
+    Run-Tracked @($gxx,'-std=c++23','-O2','-Wall','-Wextra','-Wno-missing-field-initializers','-shared','-static',"-I$Headers/include",'probe.cpp','-o','build/botw_live_bridge.dll')
     if($Install) {
         if(@(Get-CimInstance Win32_Process -Filter "Name='Cemu.exe'").Count){throw 'Close Cemu before installing the bridge'}
         $pack=Join-Path (From-Local 'local.cemu_data()') 'graphicPacks/NativeBridge'

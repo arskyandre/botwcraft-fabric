@@ -87,8 +87,24 @@ cd implementation/botwcraft-fabric/fabric
 ./gradlew build
 ```
 
-The launcher does not use that jar today; it starts the development client. A packaged release (a jar for an ordinary
-Minecraft launcher, with the DLL and the pack) is not made yet.
+The development launcher does not use that jar; it starts the development client. The release does (below).
+
+## A release
+
+A release is one zip for players: the bridge (DLL, layer file, fixture, the game's patches), the launcher
+`release/start.py` with the scripts it uses, a private copy of the Python that makes the zip (standard library only),
+the mod's jar, `HOW TO INSTALL.txt` and the licences. The player starts Minecraft 26.3 with Fabric, Fabric API and
+the jar from their own launcher, and `Play BOTWCraft.bat`, which starts Cemu with the bridge; the mod finds the bridge,
+opens its world and hides its window by itself. Nothing of the game, of Cemu or of Minecraft is in it.
+
+After `./build.ps1` and the Gradle build above, in `implementation/botw-live-bridge`:
+
+```powershell
+python -B release/make_release.py <a folder outside the project>
+```
+
+To test a release without the player's saves, unpack it, put a `mlc01` with saves into its `bridge/lab` and start
+`Play BOTWCraft.bat` with `BOTWCRAFT_TEST=1` in the environment: Cemu then uses that `mlc01` and the secondary display.
 
 ## 5. Play
 
