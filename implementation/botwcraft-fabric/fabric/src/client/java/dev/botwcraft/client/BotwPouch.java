@@ -101,6 +101,12 @@ public final class BotwPouch {
 					minecraft.execute(() -> onServer(minecraft, dev.botwcraft.item.BotwPotMenu::open));
 					return 1;
 				}))
+				.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("arrow").then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
+					.argument("kind", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5)).executes(x -> {
+						// the kind of arrow the bow shoots, as the wheel picks it while drawing (BotwArrows; for tests)
+						dev.botwcraft.item.BotwArrows.pick(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x, "kind"));
+						return 1;
+					})))
 				.then(move("take", true))
 				.then(move("put", false))
 				.then(change("remove", Proto.POUCH_REMOVE))

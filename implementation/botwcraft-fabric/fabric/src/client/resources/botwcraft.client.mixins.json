@@ -16,6 +16,7 @@
     "LocalPlayerSprintMixin",
     "MinecraftDigMixin",
     "MinecraftMixin",
+    "MouseScrollMixin",
     "RenderSetupAccessor",
     "RenderTypeAccessor",
     "ScreenMixin",
@@ -27,5 +28,7 @@
     "WindowMixin",
     "WorldOpenFlowsMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

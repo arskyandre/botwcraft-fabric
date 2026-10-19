@@ -43,6 +43,17 @@ public abstract class AbstractArrowMixin {
 	@Inject(method = "onHitEntity", at = @At("HEAD"))
 	private void botwcraft$rememberHit(EntityHitResult hitResult, CallbackInfo ci) {
 		this.botwcraft$hitAt = hitResult.getLocation();
+		// BOTW bridge (report 88, step 12): an arrow of the game's does its own thing to the creature
+		dev.botwcraft.item.BotwArrows.hit((AbstractArrow) (Object) this, hitResult.getEntity(), hitResult.getLocation());
+	}
+
+	/** BOTW bridge (report 88, step 12): an arrow of the game's that lands on a block does its thing there and is used up. */
+	@Inject(method = "onHitBlock", at = @At("TAIL"))
+	private void botwcraft$gameArrowLanded(BlockHitResult hit, CallbackInfo ci) {
+		AbstractArrow self = (AbstractArrow) (Object) this;
+		if (dev.botwcraft.item.BotwArrows.hit(self, null, hit.getLocation())) {
+			self.discard();
+		}
 	}
 
 	/**

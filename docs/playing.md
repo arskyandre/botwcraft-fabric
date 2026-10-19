@@ -188,7 +188,7 @@ Put a 64x64 skin of the classic model as `lab/skin/skin.png`. `lab/skin/name.txt
 
 - Only the Great Plateau was played from start to end. Elsewhere, expect things nobody has seen yet.
 - Minecraft's blocks do not go with the game's saves yet (what the player carries does, see "Your saves").
-- BOTW's weapons, bows, shields, cooking and clothes are still used through the game's own menu (F7).
+- BOTW's bows and shields are still used through the game's own menu (F7); weapons, armour, food and cooking work from Minecraft's inventory and the BOTW Pouch screen.
 - Climbing is a first version: no jump up a wall, rain does not make walls slippery, swimming costs
   no stamina, and some single objects in shrines can be climbed although Link could not (the bridge does not
   know their material yet).

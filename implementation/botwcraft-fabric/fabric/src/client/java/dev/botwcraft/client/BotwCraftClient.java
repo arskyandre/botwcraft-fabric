@@ -47,6 +47,10 @@ public final class BotwCraftClient implements ClientModInitializer {
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementAfter(
 			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.AIR_BAR,
 			net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.botwcraft.BotwCraft.MOD_ID, "stamina"), StaminaHud::extract);
+		// BOTW bridge: the kind of arrow the bow shoots and how many, right of the hotbar (BotwArrows).
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementAfter(
+			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.HOTBAR,
+			net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.botwcraft.BotwCraft.MOD_ID, "arrows"), ArrowHud::extract);
 		// Multiplayer testing on one PC: BOTWCRAFT_LAN_PORT opens the world to LAN on that port as soon
 		// as it's loaded, and BOTWCRAFT_LAN_OFFLINE lets offline (dev) clients join it.
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> {

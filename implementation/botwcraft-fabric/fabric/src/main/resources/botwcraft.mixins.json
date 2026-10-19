@@ -19,14 +19,18 @@
     "LivingEntityClimbMixin",
     "LivingEntityGlideMixin",
     "MinecraftServerFlightMixin",
-    "PlayerEdgeMixin",
     "PlayerEatMixin",
+    "PlayerEdgeMixin",
+    "PlayerProjectileMixin",
     "PressurePlateMixin",
     "ProjectileMixin",
     "ProjectileUtilMixin",
+    "ProjectileWeaponMixin",
     "ServerExplosionMixin",
     "ServerPlayerMixin",
     "SmithingMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }
