@@ -2,6 +2,7 @@ package dev.botwcraft.item;
 
 import dev.botwcraft.BotwCraft;
 import dev.botwcraft.link.BotwLink;
+import dev.botwcraft.link.Proto;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -33,9 +34,10 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>Where such an arrow lands in Minecraft it does what it does in the game: fire sets alight, ice freezes (and
  * makes ice on water), shock stuns (a mob drops what it holds), bomb explodes (hurting, not breaking blocks), ancient
- * strikes for a great deal. It is used up there. A burning arrow of a Flame bow lights fire where it lands too. On the other game's own world and creatures the effect is not made
- * yet (the game's arrow actors do nothing when made alone, route-444/445): there they hit as normal arrows, fire ones
- * burning.
+ * strikes for a great deal. It is used up there. A burning arrow of a Flame bow lights fire where it lands too.
+ * On the other game's own world and creatures the game makes the effect (Proto.SWING_ARROW_EFFECT: the bridge makes
+ * the actors its rods make where they strike, as its arrow actors do nothing when made alone, route-444/445); a
+ * creature of the game's hit by a fire or ancient arrow also burns or takes the blow through its stand-in.
  */
 public final class BotwArrows {
 	private BotwArrows() {
@@ -139,10 +141,11 @@ public final class BotwArrows {
 	}
 
 	/**
-	 * An arrow of the game's ended on a creature (target) or a place (target null): its effect there, on the server.
+	 * An arrow of the game's ended on a creature (target) or a place (target null), of the other game's (botw: its
+	 * collision or a stand-in) or Minecraft's: its effect there, on the server.
 	 * Returns whether the arrow is used up (bomb and ancient always; the others where they land on a block).
 	 */
-	public static boolean hit(AbstractArrow arrow, Entity target, Vec3 at) {
+	public static boolean hit(AbstractArrow arrow, Entity target, Vec3 at, boolean botw) {
 		int kind = kindOf(arrow);
 		if (!(arrow.level() instanceof ServerLevel level)) {
 			return false;
@@ -155,6 +158,14 @@ public final class BotwArrows {
 			return false;
 		}
 		Entity owner = arrow.getOwner();
+		if (botw) {
+			// the game makes it there (fire, ice, shock, bomb); a stand-in still burns or takes an ancient arrow's blow
+			BotwLink.pushEvent(Proto.EV_SWING, 0, (float) at.x, (float) at.y, (float) at.z, 0.0F, Proto.SWING_ARROW_EFFECT | kind << 8, Proto.WEAPON_ARROW);
+			if (kind != FIRE && kind != ANCIENT || target == null) {
+				BotwCraft.LOG.info("[BotwArrows] {} landed on the other game's {}", KINDS[kind], target != null ? target.getName().getString() : "world");
+				return true;
+			}
+		}
 		switch (kind) {
 			case FIRE -> {
 				if (target != null) {

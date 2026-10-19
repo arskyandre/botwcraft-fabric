@@ -36,7 +36,7 @@ use what an earlier one defined). `build.ps1` compiles it with `g++ -std=c++23`.
 | `game_camera.h` | The game's own camera for the frame, kept for scenes and for the game's screens. |
 | `player_render.h` | Hiding Link (and what he holds) while Minecraft's player is shown; the Sheikah Slate's exception. |
 | `link_bones.h` | Link's skeleton read from the game's memory, for the player model in scenes. |
-| `swing.h` | Minecraft's blow as the swing of a weapon of the game's (the weapon's attack sensor). |
+| `swing.h` | Minecraft's blow as the swing of a weapon of the game's (the weapon's attack sensor); where an arrow of the game's landed, its effect (`spawn::arrowEffect`). |
 | `runes.h`, `rune_items.h` | The runes: which ones the game's player owns, and working them from Minecraft's items. |
 | `pouch.h` | Link's inventory, read from the game's own list ten times a second, for Minecraft's `PouchTable` (and `lab/pouch.json`), with each dish's numbers; Minecraft's requests to add or take items, the weapon held and armour worn, things to cook, and a dish's effect for Link. |
 | `memfind.h` | A lab tool: searches the game's memory for a text (`lab/memfind.txt`), to find where the game keeps something. |

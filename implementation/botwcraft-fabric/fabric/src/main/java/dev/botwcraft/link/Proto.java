@@ -109,6 +109,7 @@ public final class Proto {
 	public static final int SWING_ACTOR = 2;
 	public static final int SWING_HELD = 3;
 	public static final int SWING_ARROW = 4; // an arrow ended on the other game's collision: d its yaw, formId the bits of its pitch
+	public static final int SWING_ARROW_EFFECT = 5; // an arrow of the game's landed on its world or a creature: a, b, c where; its kind << 8 (BotwArrows)
 	// BOTW skills (ActorValue) Minecraft reports use of; weapon skills come from EV_HIT_ACTOR.
 	public static final int SKILL_BLOCK = 9;
 	public static final int SKILL_SMITHING = 10;

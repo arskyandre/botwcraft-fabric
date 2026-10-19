@@ -296,6 +296,8 @@ namespace botwcraft::proto
 		kSwingHeld = 3,     // no swing: what is held
 		kSwingArrow = 4,    // BOTW bridge: an arrow of the player's ended on the other game's collision: a, b, c where; d its yaw
 		                    // (degrees, atan2(x, z) of its flight) and formId the bits of its pitch (degrees, up positive)
+		kSwingArrowEffect = 5,  // report 88, step 12: an arrow of the game's landed on the other game's world or creature: a, b, c
+		                        // where (MC coords); the kind in the tier's place (1 fire, 2 ice, 3 shock, 4 bomb, 5 ancient)
 	};
 
 	enum HitFlags : std::uint32_t

@@ -164,6 +164,14 @@ static void begin(const float* from,const float* to,int tier,uint32_t target,uin
 // kEvSwing, on the worker.
 static void asked(const p::McEvent& e){
     uint32_t what=e.flags&0xFF;int tier=int((e.flags>>8)&0xFF),cls=int(e.weapon);
+    if(what==p::kSwingArrowEffect){
+        // Report 88, step 12: an arrow of the game's (fire, ice, shock, bomb) landed on the game's world or on one of
+        // its creatures: what the game's own arrow makes there, made by the game (spawn.h).
+        float at[3];double mc[]{e.a,e.b,e.c};bool finite=true;
+        for(int i=0;i<3;i++){at[i]=nativeRegions::anchor[i]+float(mc[i]-nativeRegions::origin[i])*nativeRegions::scale;finite=finite&&std::isfinite(at[i]);}
+        if(finite)spawn::arrowEffect(tier,at);
+        return;
+    }
     if(what==p::kSwingArrow){
         // An arrow of Minecraft's ended on the game's collision: a blow there with the weapon kept now, along the
         // arrow's flight, so that a thing held by Stasis takes it and flies that way.

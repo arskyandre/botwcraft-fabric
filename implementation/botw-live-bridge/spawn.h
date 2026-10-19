@@ -277,6 +277,18 @@ static void result(CPU* c){
 }
 // pouch.h: the armour Steve wears put on Link (slot 3 head, 4 upper, 5 lower; name "" the game's default), as `armor`.
 static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);}
+// swing.h (report 88, step 12): an arrow of the game's landed on its world or on one of its creatures (`at` the game's
+// place). The game's arrow actors do nothing when made alone (route-444/445), so the actors its rods make where they
+// strike are made there: Explode (route-448: Link two blocks away lost 25), ExpandFireField (a burst of fire that lights
+// the grass), ExpandIceField (a burst of frost), ThunderRodLv1Thunder (route-449: a dome of lightning; like the rods'
+// own, these three do not hurt Link). Kinds as BotwArrows: 1 fire, 2 ice, 3 shock, 4 bomb (5 ancient: none).
+static void arrowEffect(int kind,const float at[3]){
+    static const char* const kMade[]{"","ExpandFireField","ExpandIceField","ThunderRodLv1Thunder","Explode",""};
+    if(kind<1||kind>5||!kMade[kind][0]){event("{\"event\":\"actor_spawn\",\"state\":\"arrow-effect-none\",\"kind\":%d}",kind);return;}
+    Request r{};r.remove=-1;strncpy(r.name,kMade[kind],kNameBytes-1);for(int i=0;i<3;i++){r.at[i]=at[i];r.scale[i]=1;}
+    event("{\"event\":\"actor_spawn\",\"state\":\"arrow-effect\",\"kind\":%d,\"name\":\"%s\",\"at\":[%.6g,%.6g,%.6g]}",kind,r.name,at[0],at[1],at[2]);
+    ask(r);
+}
 // pouch.h: the effect of a dish Steve ate, given to Link.
 static void effectAsk(int id,int level,int seconds,uint32_t serial){
     const EffectCalls* e=nullptr;for(auto& k:kEffects)if(k.id==id)e=&k;uint32_t player=body::identityActor.load();
