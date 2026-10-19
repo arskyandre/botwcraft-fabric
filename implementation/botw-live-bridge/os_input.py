@@ -56,7 +56,7 @@ def send(value):
             if k.flags&4:inject(2,k.scan,0 if k.flags&2 else 1)
             else:inject(1,k.vk,0 if k.flags&2 else 1)
         else:
-            m=value.value.mouse;buttons={2:(1,1),4:(1,0),8:(3,1),16:(3,0)}
+            m=value.value.mouse;buttons={2:(1,1),4:(1,0),0x20:(2,1),0x40:(2,0),8:(3,1),16:(3,0)}
             if m.flags==1:inject(3,0,m.dx,m.dy)
             elif m.flags in buttons:inject(4,*buttons[m.flags])
             elif m.flags==0x800:inject(5,0,C.c_int32(m.data).value)
@@ -80,7 +80,7 @@ def move_exact(dx,dy):
     x0,y0,w,h=[u.GetSystemMetrics(i) for i in (76,77,78,79)]
     x=int((point[0]+dx-x0+.5)*65536/w);y=int((point[1]+dy-y0+.5)*65536/h)
     send(Input(0,Union(mouse=Mouse(x,y,0,0xE001,0,0))))
-def button(code,down):send(Input(0,Union(mouse=Mouse(0,0,0,{(1,True):2,(1,False):4,(3,True):8,(3,False):16}[(code,down)],0,0))))
+def button(code,down):send(Input(0,Union(mouse=Mouse(0,0,0,{(1,True):2,(1,False):4,(2,True):0x20,(2,False):0x40,(3,True):8,(3,False):16}[(code,down)],0,0))))
 def click(code=1):
     button(code,True)
     try:time.sleep(.1)

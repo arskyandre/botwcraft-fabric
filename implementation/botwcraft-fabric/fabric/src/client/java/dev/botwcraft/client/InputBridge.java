@@ -51,6 +51,14 @@ public final class InputBridge {
 			}
 			case Proto.IN_SCROLL -> minecraft.mouseHandler.onScroll(handle, 0.0, a / 120.0);
 			case Proto.IN_CURSOR -> {
+				if (code == 1) {
+					// the arrow wheel's pointer: a, b a move as it is (no place in the window). Straight to the wheel:
+					// Minecraft's onMove drops the first move after it took the mouse (ignoreFirstMove, route-457/459)
+					if (ArrowWheel.isOpen()) {
+						ArrowWheel.move(a, b);
+					}
+					return;
+				}
 				double dx = a - cursorX;
 				double dy = b - cursorY;
 				cursorX = a;

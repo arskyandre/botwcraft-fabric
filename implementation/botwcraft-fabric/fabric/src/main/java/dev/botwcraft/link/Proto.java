@@ -238,6 +238,7 @@ public final class Proto {
 	public static final int MC_SWIMMING = 1 << 6;
 	public static final int MC_FLYING = 1 << 7;
 	public static final int MC_CLIMBING = 1 << 8; // BOTW bridge (version 20): going up a wall of the game's: this costs its stamina
+	public static final int MC_POINTER = 1 << 9; // BOTW bridge: the arrow wheel is open: the mouse moves its pointer, not the look
 
 	// Overlay
 	public static final long OC_STATE = 0x00;

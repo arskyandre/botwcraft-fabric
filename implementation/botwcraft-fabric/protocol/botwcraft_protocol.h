@@ -109,6 +109,7 @@ namespace botwcraft::proto
 		kMcSwimming = 1u << 6,
 		kMcFlying = 1u << 7,
 		kMcClimbing = 1u << 8,    // BOTW bridge (version 20): going up a wall of the game's: this costs its stamina
+		kMcPointer = 1u << 9,     // BOTW bridge: the arrow wheel is open: the mouse moves its pointer (cursor input), not the look
 	};
 
 	struct McState
@@ -194,7 +195,7 @@ namespace botwcraft::proto
 		kInKey = 1,          // code = SDL scancode, a = 1 press / 0 release
 		kInMouseButton = 2,  // code = SDL button (1 L, 2 M, 3 R, 4 X1, 5 X2), a = 1 press / 0 release
 		kInScroll = 3,       // a = wheel notches * 120 (positive = up)
-		kInCursor = 4,       // a, b = absolute cursor position in overlay pixels
+		kInCursor = 4,       // a, b = absolute cursor position in overlay pixels; code 1 (the arrow wheel, kMcPointer): a, b a move
 		kInText = 5,         // a = unicode code point
 		kInReleaseAll = 6,   // release every held key/button (input focus left MC)
 		kInHurt = 7,         // BOTW hit the player: code = HurtKind, a = BOTW damage * 100, b = attacker FormID, c = HurtFlags

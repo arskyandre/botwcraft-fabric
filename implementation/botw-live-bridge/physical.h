@@ -4,7 +4,7 @@
 namespace physical {
 using namespace botwcraft::proto;
 static std::atomic<float> sensitivity{.5f};
-static std::atomic<bool> ready{false},gui{false},toggle{false},releaseRequested{false},nativeMenu{false};
+static std::atomic<bool> ready{false},gui{false},wheel{false},toggle{false},releaseRequested{false},nativeMenu{false};
 // What asked for the release (the trace said "requested-release" for all four up to route-88),
 // and for a release decided in poll(): 1 not fresh, 2 window not in front, 4 body epoch, 8 target
 // epoch, 16 blocked; when not fresh also 32 no peer, 64 peer fault, 128 native not ready,
@@ -106,8 +106,12 @@ static void keyEvent(UINT vk,UINT scanCode,DWORD flags,bool down){
 static void mouseButton(uint16_t code,bool down){if(runes::mouse(code,down,gui.load()))return;if(!gameEvent.load())enqueue({kInMouseButton,code,down?1:0,0,0});}
 static void scrolled(int delta){if(gameEvent.load())return;if(runes::scroll(delta,gui.load()))return;enqueue({kInScroll,0,delta,0,0});}
 static void moved(int dx,int dy){
+    // The arrow wheel of Minecraft's (kMcPointer): the mouse moves its pointer, as on a screen, and the look stays.
+    // There the moves go as they are (code 1: a, b the move), not a place in the window (route-455/458: places lost moves).
     if(gui.load()){
         cursorX=std::clamp(cursorX+dx,0,int(width)-1);cursorY=std::clamp(cursorY+dy,0,int(height)-1);enqueue({kInCursor,0,cursorX,cursorY,0});
+    }else if(wheel.load()){
+        if(dx||dy)enqueue({kInCursor,1,dx,dy,0});
     }else if(dx||dy){
         float previousYaw,previousPitch;unpack(physicalAngles.load(),previousYaw,previousPitch);
         float f=factor(sensitivity.load());float y=std::fmod(previousYaw+dx*f,360.f),p=std::clamp(previousPitch+dy*f,-90.f,90.f);
@@ -293,6 +297,7 @@ static void poll(){
     auto now=GetTickCount64();bool fresh=live::connected&&!live::failed&&body::allowed()&&now-peerViewAt.load()<500&&(live::mc.flags&kMcInWorld);
     ready=fresh;sensitivity=live::mc.sensitivity;width=live::overlayW;height=live::overlayH;
     bool screen=live::mc.flags&kMcScreenOpen;if(screen&&!wasGui){cursorX=width/2;cursorY=height/2;enqueue({kInCursor,0,cursorX,cursorY,0});}wasGui=screen;gui=screen;
+    wheel=(live::mc.flags&kMcPointer)!=0;
     // The window not in front does not end control: Steve stays the player and what is drawn
     // stays his view. Only the keyboard and the mouse are the system's meanwhile (capture() asks for the window in
     // front): Minecraft's held keys and the game's held buttons are let go once, and the pointer is free.

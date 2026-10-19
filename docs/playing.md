@@ -33,6 +33,7 @@ hotbar, the inventory, attack and use.
 | G | the game's A button (talk, pick up, open, confirm) |
 | Backspace | the game's B button |
 | Arrow keys | the game's D-pad |
+| Mouse wheel button, held | the arrow wheel: point at a kind of arrow with the mouse, let go to pick it (a short click is Minecraft's pick block) |
 
 While a screen or an event of the game is up, these keys also work: Q / E = L / R, Z / C = right stick left / right,
 X = X, Y = Y, Tab = Plus, M = Minus.
