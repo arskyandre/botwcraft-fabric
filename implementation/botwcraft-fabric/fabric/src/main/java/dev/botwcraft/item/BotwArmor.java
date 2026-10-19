@@ -5,7 +5,9 @@ import dev.botwcraft.link.BotwLink;
 import dev.botwcraft.link.Proto;
 import java.util.Arrays;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * BOTW bridge (report 88, step 8): Minecraft's helmet, chestplate and leggings are BOTW's head, body and legs. What
@@ -67,6 +69,9 @@ public final class BotwArmor {
 					}
 				}
 			}
+			if (!name.isEmpty() && name.equals(sent[i]) && !has(pouch, name) && upgraded(player, pouch, i, name)) {
+				continue;
+			}
 			if (name.equals(sent[i]) || !name.isEmpty() && !has(pouch, name)) {
 				continue; // a piece new to the game: once its pouch has it (BotwItemSync asks for it)
 			}
@@ -75,6 +80,35 @@ public final class BotwArmor {
 				BotwCraft.LOG.info("[BotwArmor] Link wears {} ({})", name.isEmpty() ? "nothing of the game's" : name, PARTS[i]);
 			}
 		}
+	}
+
+	/**
+	 * A Great Fairy made the piece Steve wears better: the game renamed it in the pouch to its next rank (ActorInfo's
+	 * armorNextRankName), still worn by Link. Steve's piece becomes that one, with its enchantments and name kept.
+	 */
+	private static boolean upgraded(ServerPlayer player, BotwLink.Pouch pouch, int part, String worn) {
+		String next = worn;
+		for (int rank = 0; rank < 4; rank++) {
+			BotwItemInfo.Info info = BotwItemInfo.of(next);
+			next = info == null ? "" : info.next();
+			if (next.isEmpty()) {
+				return false;
+			}
+			for (BotwLink.PouchItem item : pouch.items()) {
+				if (item.name().equals(next) && item.equipped() && item.type() == Proto.POUCH_HEAD + part) {
+					ItemStack old = player.getItemBySlot(SLOTS[part]);
+					ItemStack better = BotwItems.armor(next, item.value());
+					better.set(DataComponents.ENCHANTMENTS, old.get(DataComponents.ENCHANTMENTS));
+					better.set(DataComponents.CUSTOM_NAME, old.get(DataComponents.CUSTOM_NAME));
+					better.set(DataComponents.TRIM, old.get(DataComponents.TRIM));
+					player.setItemSlot(SLOTS[part], better);
+					sent[part] = next;
+					BotwCraft.LOG.info("[BotwArmor] {} was made better: Steve wears {} ({})", worn, next, PARTS[part]);
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private static boolean has(BotwLink.Pouch pouch, String name) {

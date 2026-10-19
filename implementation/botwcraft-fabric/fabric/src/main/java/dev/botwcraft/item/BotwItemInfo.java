@@ -17,7 +17,7 @@ public final class BotwItemInfo {
 	}
 
 	/** kind: the game's profile (WeaponSmallSword, WeaponLargeSword, WeaponSpear, WeaponBow, WeaponShield, ArmorUpper...). */
-	public record Info(String kind, int attack, int life, int guard, int defence, int heal) {
+	public record Info(String kind, int attack, int life, int guard, int defence, int heal, String next) {
 		public boolean weapon() {
 			return kind.startsWith("Weapon") && life > 0;
 		}
@@ -68,7 +68,7 @@ public final class BotwItemInfo {
 				}
 				var o = entry.getValue().getAsJsonObject();
 				out.put(entry.getKey(), new Info(o.has("kind") ? o.get("kind").getAsString() : "", number(o, "attack"), number(o, "life"),
-					number(o, "guard"), number(o, "defence"), number(o, "heal")));
+					number(o, "guard"), number(o, "defence"), number(o, "heal"), o.has("next") ? o.get("next").getAsString() : ""));
 			}
 			BotwCraft.LOG.info("BotwCraft: the game's numbers of {} weapons and armour", out.size());
 		} catch (Exception e) {

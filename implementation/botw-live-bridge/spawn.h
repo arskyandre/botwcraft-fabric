@@ -354,6 +354,10 @@ static void poll(){
             if(!(in>>value))value=0;
             if(which!="-")strncpy(r.name,which.c_str(),kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);continue;
         }
+        if(name=="rename"){   // rename OLD NEW: the pouch item OLD (the equipped one first) gets the name NEW, as a Great Fairy's upgrade does (tests)
+            std::string from,to;if(in>>from>>to&&to.size()<64){uint32_t at=pouch::find(from.c_str(),0);char text[64]{};memcpy(text,to.c_str(),to.size());
+                bool ok=at&&pouch::poke(at+0x24,text,sizeof(text));event("{\"event\":\"pouch_change\",\"state\":\"renamed\",\"from\":\"%s\",\"to\":\"%s\",\"ok\":%d}",from.c_str(),to.c_str(),int(ok));}
+            continue;}
         if(name=="effect"){int id=0,level=0,seconds=0;if(in>>id>>level>>seconds)effectAsk(id,level,seconds,0);continue;}
         if(name=="status"){   // status [FROM WORDS]: the player's words from FROM (hex; the effect status, +0xCD0, 32) in the log
             std::string from;uint32_t start=kStatus+0x30,count=32;if(in>>from&&from.size()>2&&from[0]=='0'&&from[1]=='x'){start=std::stoul(from,nullptr,16);in>>count;count=std::min(count,96u);}
