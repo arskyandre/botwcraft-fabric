@@ -53,9 +53,10 @@ public final class StaminaHud {
 		}
 		int icons = Math.min(30, (int) Math.ceil(most / 100.0F - 1.0E-3F));
 		int right = graphics.guiWidth() / 2 + 91, y = graphics.guiHeight() - 49;
-		// Minecraft's air bubbles have this row when they show.
-		if (player.isEyeInFluid(FluidTags.WATER) || player.getAirSupply() < player.getMaxAirSupply()) {
-			y -= 10;
+		if (dev.botwcraft.item.BotwFood.active(player)) {
+			y += 10; // no food bar (BotwFood): the stamina takes its row
+		} else if (player.isEyeInFluid(FluidTags.WATER) || player.getAirSupply() < player.getMaxAirSupply()) {
+			y -= 10; // Minecraft's air bubbles have this row when they show
 		}
 		for (int i = 0; i < icons; i++) {
 			float part = Math.max(0.0F, Math.min(1.0F, (has - i * 100.0F) / 100.0F));

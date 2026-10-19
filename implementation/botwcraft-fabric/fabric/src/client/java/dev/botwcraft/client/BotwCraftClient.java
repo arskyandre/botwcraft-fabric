@@ -35,7 +35,15 @@ public final class BotwCraftClient implements ClientModInitializer {
 		BotwPouch.register();
 		BotwPouchScreens.register();
 		ClientTickEvents.END_CLIENT_TICK.register(BotwPouch::tick);
-		// BOTW bridge: the other game's stamina, over the food where Minecraft's air bubbles are.
+		// BOTW bridge: no hunger with the other game (BotwFood): no food bar.
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.replaceElement(
+			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.FOOD_BAR, food -> (graphics, delta) -> {
+				var player = net.minecraft.client.Minecraft.getInstance().player;
+				if (player == null || !dev.botwcraft.item.BotwFood.active(player)) {
+					food.extractRenderState(graphics, delta);
+				}
+			});
+		// BOTW bridge: the other game's stamina, over the food where Minecraft's air bubbles are (in the food's row when there is none).
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementAfter(
 			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.AIR_BAR,
 			net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.botwcraft.BotwCraft.MOD_ID, "stamina"), StaminaHud::extract);

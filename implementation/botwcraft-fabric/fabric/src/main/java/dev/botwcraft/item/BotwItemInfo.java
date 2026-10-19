@@ -17,7 +17,7 @@ public final class BotwItemInfo {
 	}
 
 	/** kind: the game's profile (WeaponSmallSword, WeaponLargeSword, WeaponSpear, WeaponBow, WeaponShield, ArmorUpper...). */
-	public record Info(String kind, int attack, int life, int guard, int defence) {
+	public record Info(String kind, int attack, int life, int guard, int defence, int heal) {
 		public boolean weapon() {
 			return kind.startsWith("Weapon") && life > 0;
 		}
@@ -25,6 +25,11 @@ public final class BotwItemInfo {
 		/** Swung in the hand: a sword, a two-handed weapon, a spear. */
 		public boolean melee() {
 			return kind.equals("WeaponSmallSword") || kind.equals("WeaponLargeSword") || kind.equals("WeaponSpear");
+		}
+
+		/** Food: how much it heals, in the game's quarter hearts (0: none known). */
+		public boolean food() {
+			return heal > 0;
 		}
 
 		/** The pouch's type of a piece of armour (4 head, 5 upper, 6 lower), 0 for anything else. */
@@ -58,9 +63,12 @@ public final class BotwItemInfo {
 		try {
 			var json = com.google.gson.JsonParser.parseString(Files.readString(Path.of(file), StandardCharsets.UTF_8)).getAsJsonObject();
 			for (var entry : json.entrySet()) {
+				if (!entry.getValue().isJsonObject()) {
+					continue; // "_format"
+				}
 				var o = entry.getValue().getAsJsonObject();
 				out.put(entry.getKey(), new Info(o.has("kind") ? o.get("kind").getAsString() : "", number(o, "attack"), number(o, "life"),
-					number(o, "guard"), number(o, "defence")));
+					number(o, "guard"), number(o, "defence"), number(o, "heal")));
 			}
 			BotwCraft.LOG.info("BotwCraft: the game's numbers of {} weapons and armour", out.size());
 		} catch (Exception e) {

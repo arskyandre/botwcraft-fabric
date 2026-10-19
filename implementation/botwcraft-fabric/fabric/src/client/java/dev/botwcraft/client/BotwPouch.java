@@ -30,6 +30,9 @@ public final class BotwPouch {
 			return;
 		}
 		onServer(minecraft, player -> {
+			if (dev.botwcraft.link.BotwLink.readPouch() != null) {
+				dev.botwcraft.item.BotwCrafted.convert(player);
+			}
 			dev.botwcraft.item.BotwWeapons.tick(player);
 			dev.botwcraft.item.BotwArmor.tick(player);
 			dev.botwcraft.item.BotwItemSync.tick(player);

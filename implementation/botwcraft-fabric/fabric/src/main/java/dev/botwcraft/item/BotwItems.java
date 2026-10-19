@@ -17,7 +17,9 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.component.Consumables;
 import net.minecraft.world.item.component.Weapon;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.equipment.EquipmentAsset;
 import net.minecraft.world.item.equipment.EquipmentAssets;
 import net.minecraft.world.item.equipment.Equippable;
@@ -53,6 +55,12 @@ public final class BotwItems {
 		ItemStack stack = new ItemStack(BOTW_ITEM, count);
 		stack.set(BOTW_NAME, name);
 		stack.set(DataComponents.ITEM_NAME, Component.literal(BotwNames.display(name)));
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		if (info != null && info.food() && !info.weapon()) {
+			// the game's food can be eaten in Minecraft too: it heals the game's amount (BotwFood)
+			stack.set(DataComponents.FOOD, new FoodProperties(Math.max(1, info.heal() / 2), 0.0F, true));
+			stack.set(DataComponents.CONSUMABLE, Consumables.DEFAULT_FOOD);
+		}
 		return stack;
 	}
 
