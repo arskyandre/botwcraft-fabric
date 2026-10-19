@@ -94,6 +94,7 @@ use what an earlier one defined). `build.ps1` compiles it with `g++ -std=c++23`.
 | `recycle.py` | Sends files to the Windows recycle bin; the tools never delete directly. |
 | `live_proof.py`, `combined.py`, `common_probe.py`, `walking_play.py` | Older test steps that `native_route.py` still uses parts of. |
 | `actor_names.py` | At Minecraft's launch: the game's English names of its creatures, read from your copy of the game into `lab/actor-names.json` (for Minecraft's death messages). Nothing of the game's goes into the project. |
+| `item_info.py`, `byml.py` | At Minecraft's launch: each weapon's and armour's numbers (attack, durability, kind, which icon it uses), read from your copy of the game's `ActorInfo` into `lab/item-info.json`. |
 | `item_icons.py`, `gx2.py` | At Minecraft's launch: the game's item icons, read from your copy of the game (`UI/StockItem`, Wii U tiled textures undone by `gx2.py`) into a resource pack in `lab`, so the mod's `botw_item` shows each thing's own icon. Nothing of the game's goes into the project. |
 | `rpx_dis.py`, `rpx_q.py`, `actor_pack.py` | Read-only research tools for the game's program and actor files **on your own disk** (`local.json` names them). Nothing is copied out. |
 | `build.ps1`, `prepare_lab.ps1`, `restore_fixture.ps1`, `play.cmd` | Build and install; the test saves' folder; the play session. |

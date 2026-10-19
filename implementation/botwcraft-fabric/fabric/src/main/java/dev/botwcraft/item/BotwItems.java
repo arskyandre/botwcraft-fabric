@@ -13,7 +13,13 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.entity.EquipmentSlotGroup;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.component.Weapon;
+import net.minecraft.world.item.enchantment.Enchantable;
 
 /**
  * BOTW bridge (report 88): one Minecraft item for every thing of the other game that has no Minecraft match
@@ -24,6 +30,10 @@ public final class BotwItems {
 	public static final DataComponentType<String> BOTW_NAME = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE,
 		Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, "botw_name"),
 		DataComponentType.<String>builder().persistent(Codec.STRING).networkSynchronized(ByteBufCodecs.STRING_UTF8).build());
+	/** A weapon's, bow's or shield's durability as the game keeps it (a hundred a point); Minecraft's bar shows it in points. */
+	public static final DataComponentType<Integer> BOTW_VALUE = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE,
+		Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, "botw_value"),
+		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 	public static final Item BOTW_ITEM = register("botw_item");
 
 	private BotwItems() {
@@ -38,6 +48,54 @@ public final class BotwItems {
 		stack.set(BOTW_NAME, name);
 		stack.set(DataComponents.ITEM_NAME, Component.literal(BotwNames.display(name)));
 		return stack;
+	}
+
+	/**
+	 * One of the game's weapons, bows or shields (report 88, step 7): one to a stack, Minecraft's durability bar its
+	 * durability (a point a blow, as in the game), and a weapon swung in the hand hits Minecraft's mobs for
+	 * 2 + the game's attack / 6 and wears a point a blow. Value: the game's (a hundred a point).
+	 */
+	public static ItemStack weapon(String name, int value) {
+		ItemStack stack = stack(name, 1);
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		if (info == null || !info.weapon()) {
+			return stack;
+		}
+		stack.set(DataComponents.MAX_STACK_SIZE, 1);
+		stack.set(DataComponents.MAX_DAMAGE, info.life());
+		setValue(stack, value);
+		if (info.melee()) {
+			double speed = info.kind().equals("WeaponLargeSword") ? -3.0 : info.kind().equals("WeaponSpear") ? -2.6 : -2.4;
+			stack.set(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.builder()
+				.add(Attributes.ATTACK_DAMAGE, new AttributeModifier(Item.BASE_ATTACK_DAMAGE_ID, 1 + info.attack() / 6.0, AttributeModifier.Operation.ADD_VALUE), EquipmentSlotGroup.MAINHAND)
+				.add(Attributes.ATTACK_SPEED, new AttributeModifier(Item.BASE_ATTACK_SPEED_ID, speed, AttributeModifier.Operation.ADD_VALUE), EquipmentSlotGroup.MAINHAND)
+				.build());
+			stack.set(DataComponents.WEAPON, new Weapon(1));
+			stack.set(DataComponents.ENCHANTABLE, new Enchantable(10));
+		}
+		return stack;
+	}
+
+	/** The game's durability of a weapon stack: its own value while Minecraft's bar agrees with it, else the bar's points. */
+	public static int valueOf(ItemStack stack) {
+		Integer max = stack.get(DataComponents.MAX_DAMAGE);
+		if (max == null) {
+			return 0;
+		}
+		int points = max - stack.getDamageValue();
+		Integer value = stack.get(BOTW_VALUE);
+		return value != null && (value + 99) / 100 == points ? value : points * 100;
+	}
+
+	/** Sets a weapon stack's durability (the game's value). */
+	public static void setValue(ItemStack stack, int value) {
+		Integer max = stack.get(DataComponents.MAX_DAMAGE);
+		if (max == null) {
+			return;
+		}
+		int points = Math.clamp((value + 99) / 100, 1, max);
+		stack.set(DataComponents.DAMAGE, max - points);
+		stack.set(BOTW_VALUE, value);
 	}
 
 	/** The actor name of a botw_item stack, or null for any other stack. */

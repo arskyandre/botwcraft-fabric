@@ -532,7 +532,8 @@ public final class BotwLink {
 	public static synchronized int pushPouchRequest(int kind, int value, String name) {
 		MemorySegment s = shm;
 		byte[] bytes = name.getBytes(StandardCharsets.US_ASCII);
-		if (s == null || bytes.length == 0 || bytes.length > 63 || value <= 0) {
+		boolean equip = kind == Proto.POUCH_EQUIP; // "" and 0: none of the game's held
+		if (s == null || bytes.length == 0 && !equip || bytes.length > 63 || value <= 0 && !equip || value < 0) {
 			return 0;
 		}
 		long base = OFF_POUCH + POUCH_REQUESTS;

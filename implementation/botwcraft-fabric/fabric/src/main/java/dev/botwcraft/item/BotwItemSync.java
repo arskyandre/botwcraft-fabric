@@ -3,7 +3,9 @@ package dev.botwcraft.item;
 import dev.botwcraft.BotwCraft;
 import dev.botwcraft.link.BotwLink;
 import dev.botwcraft.link.Proto;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +56,8 @@ public final class BotwItemSync {
 		for (BotwLink.PouchItem item : pouch.items()) {
 			if (BotwMatches.counted(item.type(), item.name())) {
 				out.merge(item.name(), Math.max(item.value(), 0), Integer::sum);
+			} else if (BotwMatches.single(item.name())) {
+				out.merge(item.name(), 1, Integer::sum); // one each: weapons, bows, shields
 			}
 		}
 		return out;
@@ -142,7 +146,7 @@ public final class BotwItemSync {
 					mcOnly.put(name, only - fromOnly);
 					dm += fromOnly;
 				}
-				if (dm != 0 && !ask(name, dm)) {
+				if (dm != 0 && !(dm > 0 && BotwMatches.single(name) ? askSingle(player, pouch, name, dm) : ask(name, dm))) {
 					continue; // no room in the request ring: again next time
 				}
 				carried.put(name, m);
@@ -160,7 +164,7 @@ public final class BotwItemSync {
 				if (otherScreen) {
 					continue; // after the screen closes
 				}
-				int taken = take(player, name, inGame - b);
+				int taken = BotwMatches.single(name) ? takeSingle(player, pouch, name, inGame - b) : take(player, name, inGame - b);
 				carried.put(name, m - taken);
 				BotwCraft.LOG.info("[BotwItems] the game has {} {} now: {} taken from the player", b, name, taken);
 			} else {
@@ -200,6 +204,103 @@ public final class BotwItemSync {
 		return true;
 	}
 
+	/**
+	 * The player's weapons of that name gained in Minecraft (from a chest, picked up) given to the game, each with its
+	 * own durability: those of his stacks no pouch item stands for.
+	 */
+	private static boolean askSingle(ServerPlayer player, BotwLink.Pouch pouch, String name, int dm) {
+		List<ItemStack> spare = match(player, pouch, name).stacks();
+		int serial = 0;
+		for (int i = 0; i < dm; i++) {
+			int value = i < spare.size() ? BotwItems.valueOf(spare.get(i)) : BotwItemInfo.of(name).life() * 100;
+			int s = BotwLink.pushPouchRequest(Proto.POUCH_ADD, Math.max(value, 100), name);
+			if (s == 0) {
+				break;
+			}
+			serial = s;
+		}
+		if (serial == 0) {
+			return false;
+		}
+		pending.put(name, new int[] { serial, dm });
+		synced.merge(name, dm, Integer::sum);
+		BotwCraft.LOG.info("[BotwItems] Minecraft gained {} {}: asked the game ({})", dm, name, serial);
+		return true;
+	}
+
+	/** The game lost weapons of that name (one broke, was sold, dropped there): the player's stacks no pouch item stands for go. */
+	private static int takeSingle(ServerPlayer player, BotwLink.Pouch pouch, String name, int n) {
+		List<ItemStack> spare = match(player, pouch, name).stacks();
+		int taken = 0;
+		for (ItemStack stack : spare) {
+			if (taken < n) {
+				stack.shrink(1);
+				taken++;
+			}
+		}
+		if (taken < n) {
+			taken += take(player, name, n - taken);
+		} else if (taken > 0) {
+			player.containerMenu.broadcastChanges();
+		}
+		return taken;
+	}
+
+	/** Weapons of one name on both sides that do not stand for each other: pouch items (their values) and the player's stacks. */
+	public record Unmatched(List<BotwLink.PouchItem> items, List<ItemStack> stacks) {
+	}
+
+	/**
+	 * Pairs the player's stacks of a weapon with the pouch's items of that name: the stack in his main hand with the
+	 * equipped item, the rest by the nearest durability. What is left on either side is returned.
+	 */
+	public static Unmatched match(ServerPlayer player, BotwLink.Pouch pouch, String name) {
+		List<BotwLink.PouchItem> items = new ArrayList<>();
+		if (pouch != null) {
+			for (BotwLink.PouchItem item : pouch.items()) {
+				if (item.name().equals(name)) {
+					items.add(item);
+				}
+			}
+		}
+		List<ItemStack> stacks = new ArrayList<>();
+		Inventory inventory = player.getInventory();
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			ItemStack stack = inventory.getItem(slot);
+			if (name.equals(BotwItems.nameOf(stack))) {
+				stacks.add(stack);
+			}
+		}
+		if (player.containerMenu == player.inventoryMenu && name.equals(BotwItems.nameOf(player.containerMenu.getCarried()))) {
+			stacks.add(player.containerMenu.getCarried());
+		}
+		ItemStack hand = player.getMainHandItem();
+		if (stacks.remove(hand)) {
+			BotwLink.PouchItem equipped = items.stream().filter(BotwLink.PouchItem::equipped).findFirst().orElse(null);
+			if (equipped != null) {
+				items.remove(equipped);
+			} else {
+				stacks.add(0, hand);
+			}
+		}
+		List<ItemStack> spare = new ArrayList<>();
+		for (ItemStack stack : stacks) {
+			int value = BotwItems.valueOf(stack);
+			BotwLink.PouchItem best = null;
+			for (BotwLink.PouchItem item : items) {
+				if (best == null || Math.abs(item.value() - value) < Math.abs(best.value() - value)) {
+					best = item;
+				}
+			}
+			if (best != null) {
+				items.remove(best);
+			} else {
+				spare.add(stack);
+			}
+		}
+		return new Unmatched(items, spare);
+	}
+
 	/** Takes up to n of the game's thing from the player's stacks; how many were taken. */
 	private static int take(ServerPlayer player, String name, int n) {
 		Inventory inventory = player.getInventory();
@@ -230,6 +331,15 @@ public final class BotwItemSync {
 		}
 		int k = Math.min(n, waiting(name));
 		int given = 0;
+		if (BotwMatches.single(name)) {
+			for (BotwLink.PouchItem item : match(player, BotwLink.readPouch(), name).items()) {
+				if (given >= k || !player.getInventory().add(BotwItems.weapon(name, item.value()))) {
+					break;
+				}
+				given++;
+			}
+			k = 0;
+		}
 		while (given < k) {
 			ItemStack stack = BotwMatches.stack(name, Math.min(k - given, 64));
 			int size = stack.getCount();

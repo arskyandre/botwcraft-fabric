@@ -79,9 +79,18 @@ public final class BotwMatches {
 		return BY_ITEM.get(stack.getItem());
 	}
 
-	/** What the game's thing is in Minecraft: n of its first match, or a botw_item. */
+	/** A weapon, bow or shield of the game: each one is its own (one to a Minecraft stack, its own durability). */
+	public static boolean single(String name) {
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		return info != null && info.weapon();
+	}
+
+	/** What the game's thing is in Minecraft: n of its first match, or a botw_item (a weapon at full durability). */
 	public static ItemStack stack(String name, int n) {
 		List<Item> items = MATCHES.get(name);
+		if (items == null && single(name)) {
+			return BotwItems.weapon(name, BotwItemInfo.of(name).life() * 100);
+		}
 		return items != null ? new ItemStack(items.get(0), n) : BotwItems.stack(name, n);
 	}
 }

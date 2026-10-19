@@ -29,7 +29,10 @@ public final class BotwPouch {
 		if (++ticks % 2 != 0) {
 			return;
 		}
-		onServer(minecraft, dev.botwcraft.item.BotwItemSync::tick);
+		onServer(minecraft, player -> {
+			dev.botwcraft.item.BotwWeapons.tick(player);
+			dev.botwcraft.item.BotwItemSync.tick(player);
+		});
 		BotwLink.Pouch pouch = BotwLink.readPouch();
 		if (pouch == null) {
 			return;

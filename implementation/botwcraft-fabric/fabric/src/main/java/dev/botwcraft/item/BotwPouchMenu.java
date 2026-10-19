@@ -165,10 +165,10 @@ public final class BotwPouchMenu extends ChestMenu {
 				Inventory inventory = player.getInventory();
 				ItemStack held = inventory.getItem(button);
 				Entry entry = pouch.entry(slotId);
-				if (held.isEmpty() && entry != null && entry.counted) {
-					int k = BotwItemSync.outOfPouch(entry.name, mostOf(entry.name));
+				if (held.isEmpty() && entry != null && entry.takes()) {
+					int k = BotwItemSync.outOfPouch(entry.name, entry.single ? 1 : mostOf(entry.name));
 					if (k > 0) {
-						inventory.setItem(button, BotwMatches.stack(entry.name, k));
+						inventory.setItem(button, entry.single ? BotwItems.weapon(entry.name, entry.value) : BotwMatches.stack(entry.name, k));
 					}
 				} else if (!held.isEmpty() && entry == null && BotwMatches.botwName(held) != null) {
 					held.shrink(BotwItemSync.intoPouch(BotwMatches.botwName(held), held.getCount()));
@@ -195,6 +195,8 @@ public final class BotwPouchMenu extends ChestMenu {
 			Entry entry = pouch.entry(index);
 			if (entry != null && entry.counted) {
 				BotwItemSync.fromPouch(server, entry.name, 64);
+			} else if (entry != null && entry.single && server.getInventory().add(BotwItems.weapon(entry.name, entry.value))) {
+				BotwItemSync.outOfPouch(entry.name, 1);
 			}
 		} else {
 			Slot slot = slots.get(index);
@@ -211,7 +213,11 @@ public final class BotwPouchMenu extends ChestMenu {
 	}
 
 	/** One place of the pouch screen: a thing of the game's, how many wait in the pouch (or its value), whether it can be taken. */
-	record Entry(String name, int type, int value, boolean equipped, boolean counted) {
+	record Entry(String name, int type, int value, boolean equipped, boolean counted, boolean single) {
+		/** Can be taken: what the game keeps by count, and its weapons, bows and shields (each its own). */
+		boolean takes() {
+			return counted || single;
+		}
 	}
 
 	/** The server's side: the pouch's things for the tab and page, built from the game's list. */
@@ -258,11 +264,17 @@ public final class BotwPouchMenu extends ChestMenu {
 						if (seen.add(item.name())) {
 							int waiting = BotwItemSync.waiting(item.name());
 							if (waiting > 0) {
-								shown.add(new Entry(item.name(), item.type(), waiting, false, true));
+								shown.add(new Entry(item.name(), item.type(), waiting, false, true, false));
+							}
+						}
+					} else if (BotwMatches.single(item.name())) {
+						if (seen.add(item.name())) { // those of the pouch's weapons of this name the player does not carry
+							for (BotwLink.PouchItem left : BotwItemSync.match(player, list, item.name()).items()) {
+								shown.add(new Entry(left.name(), left.type(), left.value(), left.equipped(), false, true));
 							}
 						}
 					} else {
-						shown.add(new Entry(item.name(), item.type(), item.value(), item.equipped(), false));
+						shown.add(new Entry(item.name(), item.type(), item.value(), item.equipped(), false, false));
 					}
 				}
 			}
@@ -283,14 +295,16 @@ public final class BotwPouchMenu extends ChestMenu {
 				stack.setCount(Math.clamp(e.value, 1, 99));
 				lines.add(Component.literal("In the pouch: " + e.value));
 			} else {
-				stack = BotwItems.stack(e.name, 1);
+				stack = e.single ? BotwItems.weapon(e.name, e.value) : BotwItems.stack(e.name, 1);
 				if (e.type <= Proto.POUCH_SHIELD && e.type != Proto.POUCH_ARROW) {
 					lines.add(Component.literal("Durability: " + e.value / 100));
 				}
 				if (e.equipped) {
 					lines.add(Component.literal("Equipped"));
 				}
-				lines.add(Component.literal("Stays in the pouch for now"));
+				if (!e.single) {
+					lines.add(Component.literal("Stays in the pouch for now"));
+				}
 			}
 			stack.set(DataComponents.ITEM_NAME, Component.literal(BotwNames.display(e.name)));
 			stack.set(DataComponents.LORE, new ItemLore(lines));
@@ -316,13 +330,13 @@ public final class BotwPouchMenu extends ChestMenu {
 		@Override
 		public ItemStack removeItem(int slot, int n) {
 			Entry e = entry(slot);
-			if (e == null || !e.counted) {
+			if (e == null || !e.takes()) {
 				return ItemStack.EMPTY;
 			}
-			int k = BotwItemSync.outOfPouch(e.name, Math.min(n, mostOf(e.name)));
+			int k = BotwItemSync.outOfPouch(e.name, e.single ? 1 : Math.min(n, mostOf(e.name)));
 			refreshed = 0;
 			refresh();
-			return k > 0 ? BotwMatches.stack(e.name, k) : ItemStack.EMPTY;
+			return k <= 0 ? ItemStack.EMPTY : e.single ? BotwItems.weapon(e.name, e.value) : BotwMatches.stack(e.name, k);
 		}
 
 		@Override
