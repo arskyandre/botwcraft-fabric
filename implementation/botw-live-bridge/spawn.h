@@ -66,10 +66,37 @@ constexpr uint32_t kCreateArmor=0x02A15E44,kDefaultArmor=0x02A164C4,kPouchMgrNam
 // read each update at 02D5DE14, all flags cleared at 02D62298) asks it to (02D6F224 takes every slot). So, once the
 // slot is ready, the pack sets that flag the game's way (r12 = 10, r3 the player).
 constexpr uint32_t kSlotStates=0x98,kSlotBytes=0x5C;
+// Report 88, step 11: the game's own event action that cooks five things and gives the dish (0239FBDC: r3 the action,
+// whose +0x10 is the place of how many dishes and +0x14, +0x1C, +0x24, +0x2C, +0x34 the five names as string objects,
+// an empty one for none; it calls CookingMgr::cookWithItems, 02DBABE8, and the pouch's cookItemGet, 02EB5AB8). The
+// things cooked are not taken by it: Minecraft takes them (the pot's screen), and the pouch follows.
+constexpr uint32_t kCookAction=0x0239FBDC,kCookNames=5,kCookNameBytes=0x18;
+// Report 88, step 11: a dish's effect given to Link as the game's own eating gives it (the code that uses a thing from
+// the pouch, 02FF11B4, at its switch from 02FF1514). For each effect id the game calls one to three of the player's
+// functions (r3 the player, r4 the level, f1 the time in the game's updates, thirty to a second), and each only
+// stores the level and the time in the player's status at +0xCA0, under that status's lock. Called from the pack's
+// hook that lock was never free (route-435: the game stopped), so the bridge stores them itself: `at`, the places of
+// the level (an int; AllSpeed's three a float each) and the time (a float) after it. Then the two game data setters its
+// HUD shows (r3 the level, r4 0; f1 the time, r3 0), and the player's own method (its vtable's +0xA1C, 02D79FC8, as the
+// game calls after such a store) that moves the status into the effects that count (02D9D330: levels at +0x1A18, times
+// at +0x1904; route-440: without it nothing changed). From the actor hook the setters stopped the game too
+// (route-437), so the pack calls all three between two frames, in its wait for the vertical blank (Bridge_HudNext).
+struct EffectCalls{int id;uint32_t at[3];bool floatLevel;uint32_t level,time;};
+constexpr uint32_t kStatus=0xCA0;
+constexpr EffectCalls kEffects[]{
+    {4,{0x74,0,0},false,0x02E19864,0x02E19884},     // ResistHot (02D38384)
+    {5,{0x7C,0,0},false,0x02E19794,0x02E19764},     // ResistCold (02D383EC)
+    {6,{0x94,0,0},false,0x02E197F4,0x02E19814},     // ResistElectric (02D38524)
+    {10,{0x64,0,0},false,0x02E19694,0x02E196B4},    // AttackUp (02D382B4)
+    {11,{0x6C,0,0},false,0x02E197B4,0x02E197D4},    // DefenseUp (02D3831C)
+    {12,{0xA4,0,0},false,0x02E198C4,0x02E198E4},    // Quietness (02D385F4)
+    {13,{0x3C,0x44,0x4C},true,0x02E19944,0x02E19964},   // AllSpeed (02D38034, 02D380C0, 02D3814C)
+    {16,{0x84,0,0},false,0x02E196E4,0x02E19704},    // Fireproof (02D38454)
+};
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;};
-static std::mutex mutex;static std::deque<Request> queue;static std::atomic<uint32_t> waiting{0};
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;int cookCount;char cook[kCookNames][kCookNameBytes];};
+static std::mutex mutex;static std::deque<Request> queue;struct Hud{uint32_t level,time,value;float updates;int id;};static std::deque<Hud> huds;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
 static std::atomic<uint32_t> handed{0};static uint32_t holding=0;
@@ -158,6 +185,14 @@ static void next(CPU* c){
         }
         actors::seekName[0]=0;holding=weapon;c->gpr[3]=player;c->gpr[4]=uint32_t(current.slot);c->gpr[5]=weapon;c->gpr[6]=0;c->gpr[7]=0;c->gpr[12]=5;++thisUpdate;return;
     }
+    if(current.cookCount){   // the action's fields in the pack: how many at 0x40, an empty text at 0x44, the names from 0x48
+        auto p=base+pack;memset(p,0,0x48+kCookNames*kCookNameBytes);put(p+0x10,pack+0x40);put(p+0x40,1u);
+        for(uint32_t i=0;i<kCookNames;i++){
+            bool named=int(i)<current.cookCount&&current.cook[i][0];if(named)memcpy(p+0x48+i*kCookNameBytes,current.cook[i],strnlen(current.cook[i],kCookNameBytes-1));
+            put(p+0x14+i*8,named?pack+0x48+i*kCookNameBytes:pack+0x44);put(p+0x18+i*8,kStringTable);
+        }
+        c->gpr[3]=pack;c->gpr[12]=11;++thisUpdate;return;
+    }
     if(current.takeSlot){   // the armour asked for: worn once the manager has it ready
         uint32_t equip=0,state=0,player=body::identityActor.load();
         bool ready=player&&actors::word(kEquipCreator,equip)&&equip>=0x10000000&&actors::word(equip+kSlotStates+uint32_t(current.takeSlot)*kSlotBytes,state)&&state==2;
@@ -230,6 +265,7 @@ static void result(CPU* c){
     if(current.remove>=0){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"slot\":%d}",yes?"delete-asked":"delete-declined",current.remove);return;}
     if(current.pouch){pouch::done(current.pouchSerial);event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
+    if(current.cookCount){event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"first\":\"%s\",\"things\":%d}",yes?"cooked":"not-cooked",current.cook[0],current.cookCount);pouch::done(current.pouchSerial);return;}
     if(current.takeSlot){event("{\"event\":\"actor_spawn\",\"state\":\"armor-to-be-worn\",\"name\":\"%s\",\"slot\":%d}",current.name,current.takeSlot);return;}
     if(current.armorSlot){
         event("{\"event\":\"actor_spawn\",\"state\":\"armor-asked\",\"name\":\"%s\",\"slot\":%d,\"value\":%d,\"r3\":%u}",current.name,current.armorSlot,current.armorValue,c->gpr[3]);
@@ -241,6 +277,33 @@ static void result(CPU* c){
 }
 // pouch.h: the armour Steve wears put on Link (slot 3 head, 4 upper, 5 lower; name "" the game's default), as `armor`.
 static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);}
+// pouch.h: the effect of a dish Steve ate, given to Link.
+static void effectAsk(int id,int level,int seconds,uint32_t serial){
+    const EffectCalls* e=nullptr;for(auto& k:kEffects)if(k.id==id)e=&k;uint32_t player=body::identityActor.load();
+    if(!e||level<=0||seconds<=0||!player){event("{\"event\":\"pouch_change\",\"state\":\"effect-not-given\",\"id\":%d,\"level\":%d,\"seconds\":%d}",id,level,seconds);pouch::done(serial);return;}
+    float updates=float(seconds)*30.f,flevel=float(level);bool stored=true;
+    for(uint32_t at:e->at){
+        if(!at)continue;uint32_t l,t;memcpy(&t,&updates,4);if(e->floatLevel)memcpy(&l,&flevel,4);else l=uint32_t(level);
+        l=__builtin_bswap32(l);t=__builtin_bswap32(t);stored&=pouch::poke(player+kStatus+at,&l,4)&&pouch::poke(player+kStatus+at+4,&t,4);
+    }
+    event("{\"event\":\"pouch_change\",\"state\":\"effect-stored\",\"id\":%d,\"level\":%d,\"seconds\":%d,\"stored\":%d}",id,level,seconds,int(stored));
+    if(stored){std::lock_guard<std::mutex> g(mutex);huds.push_back({e->level,e->time,uint32_t(level),updates,id});}
+    pouch::done(serial);
+}
+// Bridge_HudNext (the pack's wait for the vertical blank, between two frames): r3 room for the two setters, the level,
+// the time and the player; r3 = 1 when there is one to call.
+static void hudNext(CPU* c){
+    c->ip=c->spr.lr;uint32_t room=c->gpr[3],player=body::identityActor.load();c->gpr[3]=0;Hud h;
+    {std::lock_guard<std::mutex> g(mutex);if(huds.empty()||!player)return;h=huds.front();huds.pop_front();}
+    auto p=static_cast<uint8_t*>(getGuest())+room;put(p,h.level);put(p+4,h.time);put(p+8,h.value);put(p+12,h.updates);put(p+16,player);
+    c->gpr[3]=1;event("{\"event\":\"pouch_change\",\"state\":\"effect-shown\",\"id\":%d}",h.id);
+}
+// pouch.h: Minecraft's pot: the things cooked together (the request's serial is done once the game answers).
+static void cookAsk(const std::vector<std::string>& things,uint32_t serial){
+    Request r{};r.remove=-1;r.pouchSerial=serial;
+    for(auto& t:things)if(r.cookCount<int(kCookNames)&&t.size()<kCookNameBytes)strncpy(r.cook[r.cookCount++],t.c_str(),kCookNameBytes-1);
+    if(r.cookCount)ask(r);else pouch::done(serial);
+}
 // pouch.h: Minecraft's request, as pouch-add and pouch-remove (a count of n removals is n requests; the last
 // carries the serial, so the table says done once all are).
 static void pouchAsk(const char* name,int kind,int value,uint32_t serial){
@@ -274,6 +337,18 @@ static void poll(){
             bool plain=true;for(char ch:which)plain&=ch>0x20&&ch<0x7F&&ch!='"'&&ch!=92;if(!plain)continue;
             if(!(in>>value))value=0;
             if(which!="-")strncpy(r.name,which.c_str(),kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);continue;
+        }
+        if(name=="effect"){int id=0,level=0,seconds=0;if(in>>id>>level>>seconds)effectAsk(id,level,seconds,0);continue;}
+        if(name=="status"){   // status [FROM WORDS]: the player's words from FROM (hex; the effect status, +0xCD0, 32) in the log
+            std::string from;uint32_t start=kStatus+0x30,count=32;if(in>>from&&from.size()>2&&from[0]=='0'&&from[1]=='x'){start=std::stoul(from,nullptr,16);in>>count;count=std::min(count,96u);}
+            uint32_t player=body::identityActor.load(),v;std::string words;char one[12];
+            for(uint32_t at=start;player&&at<start+4*count;at+=4){snprintf(one,sizeof one,"%s%08X",words.empty()?"":" ",actors::word(player+at,v)?v:0xDEADDEADu);words+=one;}
+            event("{\"event\":\"pouch_change\",\"state\":\"status\",\"words\":\"%s\"}",words.c_str());continue;}   // effect ID LEVEL SECONDS: on Link
+        if(name=="cook"){   // cook NAME [NAME...]: up to five things cooked by the game, the dish to the pouch (they are not taken)
+            std::string which;bool plain=true;
+            while(r.cookCount<int(kCookNames)&&in>>which&&isalpha(uint8_t(which[0]))){if(which.size()>=kCookNameBytes){plain=false;break;}for(char ch:which)plain&=ch>0x20&&ch<0x7F&&ch!='"'&&ch!=92;strncpy(r.cook[r.cookCount++],which.c_str(),kCookNameBytes-1);}
+            if(plain&&r.cookCount)ask(r);
+            continue;
         }
         if(name=="weapon"){
             std::string which;int life=0;if(!(in>>which)||which.size()>=kNameBytes)continue;

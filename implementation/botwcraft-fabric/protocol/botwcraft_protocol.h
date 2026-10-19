@@ -407,7 +407,14 @@ namespace botwcraft::proto
 		std::int32_t  type;       // PouchType
 		std::int32_t  value;      // a count; a weapon's or shield's life * 100; armour 0
 		std::uint32_t flags;      // PouchFlags
-		std::int32_t  reserved[13];  // the weapon's bonus and a dish's effects, later
+		// A dish's (the game's CookData, report 88 step 11): what it heals in quarter hearts, its effect's time in
+		// seconds, its price, its effect (the game's CookEffectId, -1 none) and the effect's level.
+		std::int32_t  heal;
+		std::int32_t  effectTime;
+		std::int32_t  price;
+		float         effect;
+		float         effectLevel;
+		std::int32_t  reserved[8];  // the weapon's bonus, later
 		char          name[64];   // the game's actor name (Item_Fruit_A), NUL-terminated
 	};
 	static_assert(sizeof(PouchRecord) == 128);
@@ -435,6 +442,9 @@ namespace botwcraft::proto
 		kPouchRemove = 2,  // value: how many
 		kPouchEquip = 3,   // the weapon the player holds is Link's equipped one: name (empty: none), value its durability * 100 as Minecraft has it
 		kPouchWear = 4,    // the armour the player wears is Link's: value the part (4 head, 5 upper, 6 lower: the pouch's types), name the armour (empty: none)
+		kPouchCookThing = 5,  // one of up to five things to cook together: name the thing, value its place (0 to 4)
+		kPouchCook = 6,       // the game cooks the things named before (value: how many) and gives the dish; Minecraft takes the things itself
+		kPouchEffect = 7,     // a dish Steve ate: its effect on Link; value = id | level << 8 | seconds << 16 (the game's CookEffectId)
 	};
 
 	struct PouchRequest

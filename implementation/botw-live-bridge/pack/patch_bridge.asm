@@ -1719,6 +1719,8 @@ cmpwi r12, 9
 beq ActorSpawnDefaultArmor
 cmpwi r12, 10
 beq ActorSpawnTakeArmor
+cmpwi r12, 11
+beq ActorSpawnCook
 bl 0x037B5E8C
 b ActorSpawnAnswer
 ActorSpawnWeapon:
@@ -1752,6 +1754,10 @@ mr r3, r31
 bl 0x030BB69C
 li r3, 1
 lwz r31, 0xE8(r1)
+b ActorSpawnAnswer
+; r3 a cook action's fields (spawn.h): the game cooks and gives the dish.
+ActorSpawnCook:
+bl 0x0239FBDC
 b ActorSpawnAnswer
 ActorSpawnDelete:
 bl 0x0378A374
@@ -1811,6 +1817,27 @@ li r3, 0
 bla import.coreinit.OSSleepTicks
 b PacedWaitLoop
 PacedWaitDone:
+; Between two frames: a dish's effect Steve ate shown on the HUD, by the two game data setters (spawn.h, hudNext):
+; the level's (r3 the level, r4 0) and the time's (f1 the time, r3 0). The actor hook cannot: they wait there.
+; Then the player's own step that makes the stored effect count (02D9D330, r3 the player, r4 0).
+addi r3, r1, 0x08
+bla import.coreinit.Bridge_HudNext
+cmpwi r3, 0
+beq PacedWaitReturn
+lwz r12, 0x08(r1)
+mtctr r12
+lwz r3, 0x10(r1)
+li r4, 0
+bctrl
+lwz r12, 0x0C(r1)
+mtctr r12
+lfs f1, 0x14(r1)
+li r3, 0
+bctrl
+lwz r3, 0x18(r1)
+li r4, 0
+bl 0x02D9D330
+PacedWaitReturn:
 lwz r0, 0x24(r1)
 mtlr r0
 addi r1, r1, 0x20
