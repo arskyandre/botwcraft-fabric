@@ -6,7 +6,7 @@
 namespace walls {static void section(const botwcraft::proto::RenSolids&,const uint8_t* bits);static void clear();}
 namespace live {
 namespace p=botwcraft::proto;
-static_assert(p::kVersion==23 && p::kMappingBytes==200392704);
+static_assert(p::kVersion==24 && p::kMappingBytes==267501568);
 static_assert(sizeof(p::McState)==0xD8 && sizeof(p::RenVertex)==32);
 template<class T> static auto atom(T& x){return std::atomic_ref<T>(x);}
 static HANDLE mapping=nullptr;

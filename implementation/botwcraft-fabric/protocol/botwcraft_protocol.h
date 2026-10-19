@@ -15,7 +15,7 @@
 namespace botwcraft::proto
 {
 	inline constexpr std::uint32_t kMagic = 0x43594B53;  // "SKYC": the layout's origin, SkyCraft
-	inline constexpr std::uint32_t kVersion = 23;
+	inline constexpr std::uint32_t kVersion = 24;  // 24: the render ring 128 MB (the game's item icons, report 88)
 	inline constexpr wchar_t       kMappingName[] = L"Local\\BotwCraft_v1";
 
 	// SkyCraft's scale for Skyrim (1 block == 70 of its units). Kept for the layout; BOTW's scale is the bridge's own.
@@ -40,7 +40,7 @@ namespace botwcraft::proto
 	inline constexpr std::uint64_t kOffEventRing = 0x17000;    // MC -> BOTW, see McEvent
 	inline constexpr std::uint64_t kOffWorldEntities = 0x1C000;  // MC -> BOTW, see WorldEntities
 	inline constexpr std::uint64_t kOffRenderRing = kOffOverlayPixels + kOverlaySlotBytes * kOverlaySlots;
-	inline constexpr std::uint64_t kRenderRingBytes = 64ull << 20;
+	inline constexpr std::uint64_t kRenderRingBytes = 128ull << 20;
 	inline constexpr std::uint64_t kOffPouch = kOffRenderRing + kRenderRingBytes;  // BOTW bridge (version 23): see PouchTable
 	inline constexpr std::uint64_t kPouchBytes = 0x10000;
 	inline constexpr std::uint64_t kMappingBytes = kOffPouch + kPouchBytes;

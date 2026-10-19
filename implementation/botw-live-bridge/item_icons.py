@@ -14,7 +14,7 @@ from actor_pack import yaz0
 
 LAB = pathlib.Path(__file__).resolve().parent / 'lab'
 PACK = LAB / 'minecraft' / 'resourcepacks' / 'botw-icons'
-SIZE = 24  # pixels; the game's are 96. 48 made Minecraft's item atlas 4096x2048, too large for the render ring (route-418)
+SIZE = 96  # pixels, the game's own. Minecraft's item atlas grows (4096x4096); the mod sends the bridge a smaller copy of it (BotwAtlas)
 FORMAT = 97  # Minecraft 26.3's resource format, as the lab's skin pack
 
 

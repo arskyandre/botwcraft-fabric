@@ -20,6 +20,13 @@ final class BotwAtlas {
 	final int width, height;
 	final ByteBuffer pixels;
 	private final int blockW, blockH, itemW, itemH;
+	/**
+	 * The item atlas goes to the bridge this many times smaller (1, 2, 4...): the game's own item icons (report 88,
+	 * item_icons.py) make it large, and the whole copy must fit the render ring. Minecraft's own screens keep the full
+	 * size; in the game's world items are small.
+	 */
+	private final int itemScale;
+	private static final int ITEM_PIXELS = 2048 * 2048; // 16 MB; a message may be half the render ring (64 MB since protocol 24)
 	final Object blockSprites, itemSprites; // identity of the atlases' sprite maps (changes on resource reload)
 
 	private static final int CRACK_STAGES = 10;
@@ -50,8 +57,13 @@ final class BotwAtlas {
 		TextureAtlasAccessor i = (TextureAtlasAccessor) items;
 		this.blockW = b.botwcraft$width();
 		this.blockH = b.botwcraft$height();
-		this.itemW = i.botwcraft$width();
-		this.itemH = i.botwcraft$height();
+		int scale = 1;
+		while ((long) (i.botwcraft$width() / scale) * (i.botwcraft$height() / scale) > ITEM_PIXELS) {
+			scale *= 2;
+		}
+		this.itemScale = scale;
+		this.itemW = i.botwcraft$width() / scale;
+		this.itemH = i.botwcraft$height() / scale;
 		this.width = Math.max(Math.max(this.blockW, this.itemW), ARROW_X + ARROW_TEXTURES.length * ARROW_W);
 		this.height = this.blockH + this.itemH + CRACK_SIZE;
 		this.pixels = ByteBuffer.allocateDirect(this.width * this.height * 4).order(ByteOrder.LITTLE_ENDIAN);
@@ -59,7 +71,11 @@ final class BotwAtlas {
 			this.copy(sprite, this.blockW, this.blockH, 0);
 		}
 		for (TextureAtlasSprite sprite : i.botwcraft$sprites().values()) {
-			this.copy(sprite, this.itemW, this.itemH, this.blockH);
+			if (scale == 1) {
+				this.copy(sprite, this.itemW, this.itemH, this.blockH);
+			} else {
+				this.copyScaled(sprite, i.botwcraft$width(), i.botwcraft$height(), scale);
+			}
 		}
 		this.copyCracks(resources);
 		this.copyArrows(resources);
@@ -194,6 +210,49 @@ final class BotwAtlas {
 			animation.h = h;
 			animation.pad = pad;
 			this.animations.add(animation);
+		}
+	}
+
+	/**
+	 * An item sprite's first frame, made `scale` times smaller (each pixel the mean of its square, by alpha), into the
+	 * item part of the copy; its edge as in copy(). Its animation, if any, is not sent (a compass, a clock).
+	 */
+	private void copyScaled(TextureAtlasSprite sprite, int atlasW, int atlasH, int scale) {
+		NativeImage image = ((SpriteContentsAccessor) sprite.contents()).botwcraft$originalImage();
+		int w = Math.min(sprite.contents().width(), image.getWidth());
+		int h = Math.min(sprite.contents().height(), image.getHeight());
+		int imageX = Math.round(sprite.getU0() * atlasW), imageY = Math.round(sprite.getV0() * atlasH);
+		int pad = Math.max(0, Math.min(imageX - sprite.getX(), imageY - sprite.getY()));
+		int x0 = Math.floorDiv(imageX - pad, scale), x1 = Math.floorDiv(imageX + w + pad + scale - 1, scale);
+		int y0 = Math.floorDiv(imageY - pad, scale), y1 = Math.floorDiv(imageY + h + pad + scale - 1, scale);
+		for (int ty = y0; ty < y1; ty++) {
+			int oy = ty + this.blockH;
+			if (ty < 0 || ty >= this.itemH || oy >= this.height) {
+				continue;
+			}
+			for (int tx = x0; tx < x1; tx++) {
+				if (tx < 0 || tx >= this.width) {
+					continue;
+				}
+				long r = 0, g = 0, b = 0, a = 0;
+				int n = scale * scale;
+				for (int dy = 0; dy < scale; dy++) {
+					int sy = Math.clamp(ty * scale + dy - imageY, 0, h - 1);
+					for (int dx = 0; dx < scale; dx++) {
+						int argb = image.getPixel(Math.clamp(tx * scale + dx - imageX, 0, w - 1), sy);
+						int alpha = argb >>> 24;
+						a += alpha;
+						r += (long) ((argb >> 16) & 0xFF) * alpha;
+						g += (long) ((argb >> 8) & 0xFF) * alpha;
+						b += (long) (argb & 0xFF) * alpha;
+					}
+				}
+				int o = (oy * this.width + tx) * 4;
+				this.pixels.put(o, (byte) (a > 0 ? r / a : 0));
+				this.pixels.put(o + 1, (byte) (a > 0 ? g / a : 0));
+				this.pixels.put(o + 2, (byte) (a > 0 ? b / a : 0));
+				this.pixels.put(o + 3, (byte) (a / n));
+			}
 		}
 	}
 
