@@ -13,6 +13,7 @@
 // the protocol's PouchTable (version 23). Minecraft's requests (PouchRequest: add, remove) are done by the game's own
 // functions (spawn.h, pouch-add and pouch-remove); the table's `done` says which request the game has answered.
 namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);}
+namespace swing {static void hold(const char* name,int value);}
 namespace pouch {
 constexpr uint32_t kStringWord=0x1021B524,kMost=420;
 struct Item{int type,value;bool equipped;char name[65];};
@@ -24,6 +25,42 @@ static bool item(uint32_t at,Item& out){
     out.type=type;out.value=int(nativeDamage::be(w+0x10));out.equipped=w[0x14]!=0;
     memcpy(out.name,w+0x24,64);out.name[64]=0;return true;
 }
+// Report 88, step 7: the BOTW weapon Steve holds is Link's equipped one (swing.h keeps it). Written into the game's own
+// list: an item's equipped byte (+0x14) and its value (+0x10: the durability, a hundred a point, as the weapon's life).
+static bool poke(uint32_t p,const void* v,size_t n){
+    auto base=static_cast<uint8_t*>(getGuest());SIZE_T written=0;
+    return base&&p>=0x10000000&&uint64_t(p)+n<=0x50000000&&WriteProcessMemory(GetCurrentProcess(),base+p,v,n,&written)&&written==n;
+}
+// The place of an item of that name: the equipped one first, else the one whose value is nearest; 0 for none.
+static uint32_t next(uint32_t node);
+static uint32_t find(const char* name,int value){
+    uint32_t h=head.load(),at=h,best=0;long bestScore=-2;Item it;if(!h)return 0;
+    for(unsigned k=0;k<=kMost;k++){
+        at=next(at);if(!at||at==h)break;
+        if(!item(at,it))return 0;
+        if(strncmp(it.name,name,64))continue;
+        long score=it.equipped?-1:std::labs(long(it.value)-value);
+        if(bestScore==-2||score<bestScore){bestScore=score;best=at;}
+    }
+    return best;
+}
+// The item at `at` equipped, every other of its type not.
+static bool equip(uint32_t at){
+    uint32_t h=head.load(),node=h;Item it,mine;if(!h||!item(at,mine))return false;
+    for(unsigned k=0;k<=kMost;k++){
+        node=next(node);if(!node||node==h)break;
+        if(!item(node,it))return false;
+        if(it.type!=mine.type)continue;
+        uint8_t want=node==at?1:0;if(uint8_t(it.equipped)!=want&&!poke(node+0x14,&want,1))return false;
+    }
+    return true;
+}
+// The item's value, if it is still that thing (its name).
+static bool setValue(uint32_t at,const char* name,int value){
+    Item it;if(!item(at,it)||strncmp(it.name,name,64))return false;
+    uint32_t v=__builtin_bswap32(uint32_t(value));return poke(at+0x10,&v,4);
+}
+static int valueOf(uint32_t at,const char* name){Item it;return item(at,it)&&!strncmp(it.name,name,64)?it.value:-1;}
 static std::atomic<uint32_t> doneSerial{0};
 static void done(uint32_t serial){if(serial)doneSerial.store(serial);}
 // The list to Minecraft (seqlock), or that there is none (live 0).
@@ -45,7 +82,8 @@ static void requests(){
     while(tail<headAt){
         botwcraft::proto::PouchRequest r;memcpy(&r,ring+0x80+(tail&(botwcraft::proto::kPouchRequestEntries-1))*sizeof(r),sizeof(r));r.name[63]=0;
         bool plain=r.name[0]!=0;for(const char* c=r.name;*c;c++)plain&=*c>0x20&&*c<0x7F&&*c!='"'&&*c!=92;
-        if(plain&&(r.kind==botwcraft::proto::kPouchAdd||r.kind==botwcraft::proto::kPouchRemove)&&r.value>0)spawn::pouchAsk(r.name,int(r.kind),r.value,r.serial);
+        if(r.kind==botwcraft::proto::kPouchEquip&&(plain||!r.name[0])){swing::hold(r.name,r.value);done(r.serial);}
+        else if(plain&&(r.kind==botwcraft::proto::kPouchAdd||r.kind==botwcraft::proto::kPouchRemove)&&r.value>0)spawn::pouchAsk(r.name,int(r.kind),r.value,r.serial);
         else{event("{\"event\":\"pouch_change\",\"state\":\"request-refused\",\"kind\":%u,\"value\":%d,\"serial\":%u}",r.kind,r.value,r.serial);done(r.serial);}
         live::atom(t).store(++tail,std::memory_order_release);
     }

@@ -46,7 +46,8 @@ def make():
         buffer = io.BytesIO(); image.save(buffer, 'PNG'); texture.write_bytes(buffer.getvalue())
         model = PACK / 'assets/botwcraft/models/item/botw' / (key + '.json')
         model.parent.mkdir(parents=True, exist_ok=True)
-        model.write_text(json.dumps({'parent': 'minecraft:item/generated', 'textures': {'layer0': f'botwcraft:item/botw/{key}'}}))
+        held = name.startswith(('Weapon_Sword', 'Weapon_Lsword', 'Weapon_Spear'))   # in the hand as Minecraft's swords
+        model.write_text(json.dumps({'parent': 'minecraft:item/handheld' if held else 'minecraft:item/generated', 'textures': {'layer0': f'botwcraft:item/botw/{key}'}}))
         cases.append({'when': name, 'model': {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{key}'}})
     cases += shared_icons(found)
     definition = {'model': {'type': 'minecraft:select', 'property': 'minecraft:component', 'component': 'botwcraft:botw_name',
@@ -59,22 +60,15 @@ def make():
 
 
 def shared_icons(found):
-    """Things with no icon of their own that show another's: the game draws armour with upgrade stars (Armor_002_Upper,
-    the Hylian Tunic with one star) with the icon of the same armour without stars. Found by the game's English name
-    and the same body part (actor_names.py); the lowest number wins."""
-    import actor_names
-    names = actor_names.read()
-    by_name = {}
-    for actor in sorted(found):
-        if actor in names:
-            by_name.setdefault((names[actor], actor.rsplit('_', 1)[-1]), actor)
+    """Things with no icon of their own that show another's, as the game's ActorInfo says (itemUseIconActorName,
+    item_info.py): armour with upgrade stars (Armor_002_Upper, the Hylian Tunic with two stars) shows the icon of the
+    same armour without stars."""
+    import item_info
     cases = []
-    for actor, text in sorted(names.items()):
-        if actor in found or not actor.startswith('Armor_'):
-            continue
-        base = by_name.get((text, actor.rsplit('_', 1)[-1]))
-        if base:
-            cases.append({'when': actor, 'model': {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{base.lower()}'}})
+    for actor, numbers in sorted(item_info.read().items()):
+        icon = numbers.get('icon')
+        if actor not in found and icon in found:
+            cases.append({'when': actor, 'model': {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{icon.lower()}'}})
     return cases
 
 

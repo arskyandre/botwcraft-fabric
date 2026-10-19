@@ -35,9 +35,12 @@ static std::atomic<uint64_t> armedUntil{0},again{0};static std::atomic<float> mu
 static std::atomic<uint64_t> putUntil{0};static float putAt[3]{};static std::unordered_set<uint32_t> mine,placed;static std::mutex mutex;static std::unordered_map<uint32_t,uint64_t> lastTake;static std::unordered_set<uint32_t> met,live;static uint32_t takes=0; // weapons are updated on the game's job threads
 // Steve's swing (below): the weapon kept for him, the swing under way.
 namespace p=botwcraft::proto;
-struct Kept {int cls=-1;uint32_t actor=0,id=0;int lifeAt=-1;uint32_t life=0;};
+struct Kept {int cls=-1;uint32_t actor=0,id=0;int lifeAt=-1;uint32_t life=0;char name[64]="";bool wears=false;uint32_t item=0;};
+// Report 88, step 7: the BOTW weapon Steve holds (the pouch request `equip`, pouch.h): kept in Link's own slot 0, it
+// wears, and its durability is the pouch item's (one number for both games). Empty: the class weapons as before.
+struct Held {char name[64]="";int value=0;bool changed=false;};
 struct Sweep {uint64_t id=0,start=0,end=0;float from[3]{},to[3]{},scale=1;uint32_t target=0;};
-static Kept kept;static Sweep sweep;static int wantCls=-1,stage=0,stageCls=-1;static uint64_t stageAt=0,retryAt=0,takenSweep=0,stayUntil=0;static bool keptLive=false;
+static Kept kept;static Held held;static Sweep sweep;static char stageName[64]="";static bool stageWears=false;static int wantCls=-1,stage=0,stageCls=-1;static uint64_t stageAt=0,retryAt=0,takenSweep=0,stayUntil=0;static bool keptLive=false;
 static std::atomic<uint64_t> shapeUntil{0},sweeps{0};static std::atomic<bool> on{true};
 static std::unordered_map<uint32_t,int> kinds;static std::unordered_map<uint32_t,uint64_t> playersOwn;   // actor → kind (actors.h's table); the weapons the player holds → when last met
 constexpr int kSlot=3;constexpr float kSpeed=20;   // BOTW units a second
@@ -65,7 +68,7 @@ static void sensor(CPU* c){
     }
     if(players)playersOwn[weapon]=GetTickCount64();
     if(weapon==kept.actor){   // the bridge's own: live once at a swing's start, dead after its end
-        if(kept.lifeAt>0&&kept.lifeAt<0xA00)put(uint32_t(kept.lifeAt),kept.life);   // it does not wear (route-160: a torch was gone after 8 blows, three times)
+        if(!kept.wears&&kept.lifeAt>0&&kept.lifeAt<0xA00)put(uint32_t(kept.lifeAt),kept.life);   // it does not wear (route-160: a torch was gone after 8 blows, three times)
         uint64_t now=GetTickCount64();bool during=sweep.id&&now>=sweep.start&&now<sweep.end;float one=1;uint32_t raw;memcpy(&raw,&one,4);
         if(during&&takenSweep!=sweep.id){put(0x874,2);put(0x87C,raw);put(0x884,2);m[0x89C]=0;m[0x8A0]=1;takenSweep=sweep.id;keptLive=true;}
         else if(!during&&keptLive){put(0x874,1);m[0x89C]=0;m[0x8A0]=1;keptLive=false;}
@@ -136,6 +139,18 @@ static const char* weaponOf(int cls){
     }
 }
 static bool ownsThings(){return on.load();}
+// The weapon kept now is the one for this swing: the held BOTW weapon, else the class's. With the mutex held.
+static bool ready(int cls){return kept.actor&&(held.name[0]?!strncmp(kept.name,held.name,64):!kept.wears&&kept.cls==cls);}
+// From the pouch's requests (pouch.h, on the worker): the weapon Steve holds now, by name (empty: none of the game's).
+static void hold(const char* name,int value){
+    std::lock_guard lock(mutex);if(!strncmp(held.name,name,64)&&held.value==value)return;
+    // The same weapon with another durability: Minecraft changed it (a blow on a Minecraft mob, an anvil); keep() writes it.
+    if(name[0]&&!strncmp(held.name,name,64)){held.value=value;held.changed=true;return;}
+    // Put away: the pouch item is not Link's equipped one any more.
+    if(kept.wears&&kept.item){uint8_t none=0;if(pouch::valueOf(kept.item,kept.name)>=0)pouch::poke(kept.item+0x14,&none,1);}
+    strncpy(held.name,name,63);held.name[63]=0;held.value=value;held.changed=false;
+    event("{\"event\":\"swing\",\"state\":\"hold\",\"weapon\":\"%s\",\"value\":%d}",held.name,value);
+}
 // A swing from `from` to `to` (BOTW's coordinates), beginning `wait` ms from now. With the mutex held.
 static void begin(const float* from,const float* to,int tier,uint32_t target,uint64_t wait){
     float length=0;for(int i=0;i<3;i++)length+=(to[i]-from[i])*(to[i]-from[i]);length=std::sqrt(length);
@@ -166,7 +181,7 @@ static void asked(const p::McEvent& e){
     float eye[3],to[3],d[3],length=0;double mcEye[]={live::mc.eyeX,live::mc.eyeY,live::mc.eyeZ};float mcTo[]={e.a,e.b,e.c};
     for(int i=0;i<3;i++){eye[i]=nativeRegions::anchor[i]+float(mcEye[i]-nativeRegions::origin[i])*nativeRegions::scale;to[i]=nativeRegions::anchor[i]+(mcTo[i]-nativeRegions::origin[i])*nativeRegions::scale;d[i]=to[i]-eye[i];length+=d[i]*d[i];}
     length=std::sqrt(length);uint32_t target=what==p::kSwingActor?actors::find(e.formId):0;int kind=0;if(auto it=kinds.find(target);it!=kinds.end())kind=it->second;
-    if(!kept.actor||kept.cls!=cls||length<.05f||length>20){
+    if(!ready(cls)||length<.05f||length>20){
         event("{\"event\":\"swing\",\"state\":\"%s\",\"class\":%d,\"kept_class\":%d,\"length\":%.4g,\"on\":%u,\"id\":%u}",length<.05f||length>20?"out-of-reach":"weapon-not-ready",cls,kept.cls,length,what,e.formId);return;}
     // From ahead of the player's own body to a little into what the look ended on (air: to where it ended).
     float from[3],ahead=std::min(.9f,length*.5f),past=what==p::kSwingAir?0:what==p::kSwingActor?.6f:.4f;
@@ -189,9 +204,11 @@ static void shape(CPU* c,uint32_t receiver,uint32_t info){
     uint32_t unit=__builtin_bswap32(words[8]);
     if(unit>=0x10000000&&nativeDamage::guestRead(unit+0x3C,link,8)&&link[0]==words[9])attacker=__builtin_bswap32(link[1]);
     if(!attacker||attacker!=body::identityActor.load()||receiver==attacker)return;
-    int kind=0;float scale=1;uint64_t id=0;{std::lock_guard lock(mutex);if(auto it=kinds.find(receiver);it!=kinds.end())kind=it->second;scale=sweep.scale;id=sweep.id;}
+    int kind=0;float scale=1;uint64_t id=0;bool own=false;{std::lock_guard lock(mutex);if(auto it=kinds.find(receiver);it!=kinds.end())kind=it->second;scale=sweep.scale;id=sweep.id;own=kept.wears;}
     int before=int32_t(c->gpr[29]),after=before;char name[40];text(receiver,name,sizeof(name));
-    if(kind==1||kind==3){after=actors::blowFor(receiver);c->gpr[31]=0;c->fpr[62]=1.0;}
+    // An enemy or an animal: Minecraft's amount, no defence; with a BOTW weapon held (report 88), the game's own blow
+    // of that weapon (Minecraft's waiting blow is taken all the same, so that it is not given twice).
+    if(kind==1||kind==3){int amount=actors::blowFor(receiver);if(!own){after=amount;c->gpr[31]=0;c->fpr[62]=1.0;}}
     else if(kind==2)after=0;
     else after=int(std::lround(before*scale));
     c->gpr[29]=uint32_t(after);
@@ -200,6 +217,15 @@ static void shape(CPU* c,uint32_t receiver,uint32_t info){
         if(actors::rd(receiver+0x1F8,m,sizeof(m))){std::lock_guard lock(mutex);for(int i=0;i<3;i++){at[i]=actors::bef(m+12+i*16);line[i]=sweep.to[i]-sweep.from[i];length+=line[i]*line[i];}
             length=std::sqrt(length);if(length>.01f&&std::isfinite(length)){for(float& v:line)v/=length;lookThrow::aim(at,line);}}}
     event("{\"event\":\"swing\",\"state\":\"struck\",\"swing\":%llu,\"hit\":\"%s\",\"hit_actor\":%u,\"kind\":%d,\"the_games_damage\":%d,\"damage\":%d,\"scale\":%.4g}",(unsigned long long)id,name,receiver,kind,before,after,scale);
+}
+// A held BOTW weapon wears in the game: its life goes to the pouch's item, so that both games have one number (the
+// game itself may write it too; the same value then).
+static void follow(uint64_t now){
+    static uint64_t last=0;if(now-last<200||kept.lifeAt<=0)return;last=now;
+    uint32_t life=0;if(!actors::word(kept.actor+uint32_t(kept.lifeAt),life)||int32_t(life)<0||int32_t(life)>1000000||life==kept.life)return;
+    int before=pouch::valueOf(kept.item,kept.name);bool written=before>=0&&pouch::setValue(kept.item,kept.name,int32_t(life));
+    event("{\"event\":\"swing\",\"state\":\"weapon-life\",\"name\":\"%s\",\"life\":%d,\"was\":%d,\"pouch_value_before\":%d,\"written\":%d}",kept.name,int32_t(life),int32_t(kept.life),before,int(written));
+    std::lock_guard lock(mutex);kept.life=life;
 }
 // On the worker: the weapon for what Steve holds, asked for and handed over.
 static void keep(uint64_t now){
@@ -210,27 +236,45 @@ static void keep(uint64_t now){
         for(;n<8;n++)actors::seekNot[n]=0;
         int value=1;std::ifstream(directory+"/swing-on.txt")>>value;on=value!=0;
     }
-    int cls;{std::lock_guard lock(mutex);cls=wantCls;}
-    float at[3];if(cls<0||!on.load()||!physicalActive.load()||!actors::playerAt(at)){stage=0;return;}
+    int cls;char want[64];bool wears;{std::lock_guard lock(mutex);cls=wantCls;wears=held.name[0]!=0;strncpy(want,wears?held.name:weaponOf(cls),63);want[63]=0;}
+    float at[3];if((cls<0&&!wears)||!on.load()||!physicalActive.load()||!actors::playerAt(at)){stage=0;return;}
     if(kept.actor){uint32_t id=0,state=0;if(!actors::word(kept.actor+0x50,id)||id!=kept.id||!actors::word(kept.actor+0x54,state)||(state>>24)==3){
-        event("{\"event\":\"swing\",\"state\":\"weapon-gone\",\"weapon\":%u,\"class\":%d}",kept.actor,kept.cls);std::lock_guard lock(mutex);kept={};}}
-    if(kept.actor&&kept.cls==cls){stage=0;return;}
-    spawn::Request r{};r.remove=-1;strncpy(r.name,stage?weaponOf(stageCls):weaponOf(cls),spawn::kNameBytes-1);
+        event("{\"event\":\"swing\",\"state\":\"weapon-gone\",\"weapon\":%u,\"class\":%d,\"name\":\"%s\",\"wears\":%d,\"life\":%d,\"pouch_value\":%d}",kept.actor,kept.cls,kept.name,int(kept.wears),int32_t(kept.life),kept.wears?pouch::valueOf(kept.item,kept.name):-1);
+        std::lock_guard lock(mutex);
+        // Broken (no life left): not asked for again; the pouch says what is left, and Minecraft follows it.
+        if(kept.wears&&int32_t(kept.life)<=100&&!strncmp(held.name,kept.name,64))held={};
+        kept={};}}
+    if(kept.actor&&!strncmp(kept.name,want,64)&&kept.wears==wears){
+        stage=0;if(!wears)return;
+        int value=-1;{std::lock_guard lock(mutex);if(held.changed){value=held.value;held.changed=false;}}
+        if(value>0&&value<=1000000&&kept.lifeAt>0&&std::abs(value-int32_t(kept.life))>=100){
+            uint32_t v=__builtin_bswap32(uint32_t(value));bool life=pouch::poke(kept.actor+uint32_t(kept.lifeAt),&v,4),item=pouch::setValue(kept.item,kept.name,value);
+            event("{\"event\":\"swing\",\"state\":\"weapon-life-from-minecraft\",\"name\":\"%s\",\"life\":%d,\"was\":%d,\"written\":[%d,%d]}",kept.name,value,int32_t(kept.life),int(life),int(item));
+            std::lock_guard lock(mutex);kept.life=uint32_t(value);
+        }
+        follow(now);return;}
+    spawn::Request r{};r.remove=-1;strncpy(r.name,stage?stageName:want,spawn::kNameBytes-1);
     if(stage==0&&now>=retryAt){
         r.at[0]=at[0];r.at[1]=at[1]+2.f;r.at[2]=at[2];for(float& s:r.scale)s=1;spawn::ask(r);stage=1;stageCls=cls;stageAt=now;
-        event("{\"event\":\"swing\",\"state\":\"weapon-asked\",\"class\":%d,\"weapon\":\"%s\"}",cls,r.name);
+        strncpy(stageName,want,63);stageName[63]=0;stageWears=wears;
+        event("{\"event\":\"swing\",\"state\":\"weapon-asked\",\"class\":%d,\"weapon\":\"%s\",\"wears\":%d}",cls,r.name,int(wears));
     }else if(stage==1&&now-stageAt>=400){
         strncpy(actors::seekName,r.name,sizeof(actors::seekName)-1);actors::seekFound=0;actors::seekWithin=16;   // within four units: the one just asked for
-        spawn::handed=0;r.hold=true;r.since=now;r.slot=kSlot;spawn::ask(r);stage=2;stageAt=now;
+        spawn::handed=0;r.hold=true;r.since=now;r.slot=stageWears?0:kSlot;spawn::ask(r);stage=2;stageAt=now;
     }else if(stage==2){
         uint32_t got=spawn::handed.load(),id=0;
         if(got&&actors::word(got+0x50,id)){
             // Its life as it came, kept so every update: the place is that of the actor's own life (actors::lifeOffsetOf).
             uint32_t table=0,life=0;int lifeAt=-1;if(actors::word(got+0xE8,table)&&table>=0x10000000&&table<=0x10600000)lifeAt=actors::lifeOffsetOf(table);
             if(lifeAt<=0||(lifeAt&3)||!actors::word(got+uint32_t(lifeAt),life)||int32_t(life)<=0||int32_t(life)>1000000)lifeAt=-1;
-            Kept old;{std::lock_guard lock(mutex);old=kept;kept={stageCls,got,id,lifeAt,life};keptLive=false;}
+            // A held BOTW weapon: the pouch's item of that name is Link's equipped one, and its durability is the weapon's life.
+            uint32_t item=0;int value=-1;
+            if(stageWears){int asked;{std::lock_guard lock(mutex);asked=held.value;}item=pouch::find(stageName,asked);
+                if(item){pouch::equip(item);value=pouch::valueOf(item,stageName);}
+                if(value>0&&lifeAt>0){uint32_t v=__builtin_bswap32(uint32_t(value));pouch::poke(got+uint32_t(lifeAt),&v,4);life=uint32_t(value);}}
+            Kept old;{std::lock_guard lock(mutex);old=kept;kept={stageCls,got,id,lifeAt,life};strncpy(kept.name,stageName,63);kept.wears=stageWears;kept.item=item;keptLive=false;}
             // The one before is not sent away by the bridge: the game removes a weapon displaced from a slot itself (routes 155, 157: asked to go, it declined, and its place in memory was another object's seconds later).
-            event("{\"event\":\"swing\",\"state\":\"weapon-ready\",\"class\":%d,\"weapon\":\"%s\",\"actor\":%u,\"id\":%u,\"ms\":%llu,\"the_one_before\":%u,\"life_at\":%d,\"life\":%d}",stageCls,r.name,got,id,(unsigned long long)(now-stageAt+400),old.actor,lifeAt,int32_t(life));
+            event("{\"event\":\"swing\",\"state\":\"weapon-ready\",\"class\":%d,\"weapon\":\"%s\",\"actor\":%u,\"id\":%u,\"ms\":%llu,\"the_one_before\":%u,\"life_at\":%d,\"life\":%d,\"wears\":%d,\"pouch_item\":%u,\"pouch_value\":%d}",stageCls,r.name,got,id,(unsigned long long)(now-stageAt+400),old.actor,lifeAt,int32_t(life),int(stageWears),item,value);
             stage=0;
         }else if(now-stageAt>7000){event("{\"event\":\"swing\",\"state\":\"weapon-not-handed\",\"class\":%d,\"weapon\":\"%s\"}",stageCls,r.name);stage=0;retryAt=now+3000;}
     }
@@ -265,7 +309,7 @@ static void poll(){
             if(in>>cls>>tier>>to[0]>>to[1]>>to[2]&&std::isfinite(to[0])&&std::isfinite(to[1])&&std::isfinite(to[2])&&actors::playerAt(from)){
                 from[1]+=1.5f;{float given[3];if(in>>given[0]>>given[1]>>given[2]&&std::isfinite(given[0])&&std::isfinite(given[1])&&std::isfinite(given[2]))std::copy_n(given,3,from);}
                 std::lock_guard lock(mutex);if(cls<0)cls=kept.cls;wantCls=cls;
-                if(kept.actor&&kept.cls==cls)begin(from,to,tier,0,0);else event("{\"event\":\"swing\",\"state\":\"weapon-not-ready\",\"class\":%d,\"kept_class\":%d}",cls,kept.cls);
+                if(ready(cls))begin(from,to,tier,0,0);else event("{\"event\":\"swing\",\"state\":\"weapon-not-ready\",\"class\":%d,\"kept_class\":%d}",cls,kept.cls);
             }
         }
         if(word=="stay"){uint64_t ms=0;in>>ms;std::lock_guard lock(mutex);stayUntil=GetTickCount64()+std::min<uint64_t>(ms,60000);}

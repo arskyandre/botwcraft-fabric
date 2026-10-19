@@ -90,7 +90,8 @@ public final class BotwPouch {
 				})))
 				.then(move("take", true))
 				.then(move("put", false))
-				.then(change("remove", Proto.POUCH_REMOVE)));
+				.then(change("remove", Proto.POUCH_REMOVE))
+				.then(change("equip", Proto.POUCH_EQUIP)));
 		});
 	}
 
