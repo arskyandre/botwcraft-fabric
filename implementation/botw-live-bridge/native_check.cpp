@@ -466,7 +466,7 @@ int main(int argc,char** argv){
         nativeRegions::Cache order;order.reset(15,15,1);double at[]{4,100,4},still[]{0,0,0},fast[]{10,0,0};std::set<nativeRegions::Key> seen;
         auto distance=[&](const nativeRegions::Key& k){int d=0;for(int i=0;i<3;i++)d=std::max(d,std::abs(k[i]-home[i]));return d;};
         for(int i=0;i<27;i++){auto j=order.next(at,still,100+i);assert(j&&distance(j->key)<=1&&seen.insert(j->key).second&&order.finish(*j,true,{},100+i));}
-        auto j=order.next(at,still,300);assert(j&&distance(j->key)==2&&order.finish(*j,true,{},300)); // neighbours not due: an outer region
+        auto j=order.next(at,still,300);assert(j&&distance(j->key)>=2&&distance(j->key)<=nativeRegions::kOuterReach&&order.finish(*j,true,{},300)); // neighbours not due: a farther region (the next ring, or the outer one: report 89)
         j=order.next(at,still,860);assert(j&&j->key==home&&order.finish(*j,true,{},860));              // the player's region is due every kRefreshMs
         j=order.next(at,fast,870);assert(j&&j->key[0]==2&&order.finish(*j,true,{},870));               // unread regions beside the travel point
         // Neighbours come round every kInnerMs, the one waiting longest first.

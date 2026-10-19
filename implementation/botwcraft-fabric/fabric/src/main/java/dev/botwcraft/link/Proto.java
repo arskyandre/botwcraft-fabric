@@ -105,6 +105,7 @@ public final class Proto {
 	public static final int EV_ARROW_STUCK = 4;
 	public static final int EV_SKILL_USE = 5;
 	public static final int EV_SWING = 6;
+	public static final int EV_SET_TIME = 7; // report 89: Minecraft's time was set (/time): a = the hour for the other game
 	// EV_SWING flags, low byte: what the look ended on (the tier of the held tool is in the next byte)
 	public static final int SWING_AIR = 0;
 	public static final int SWING_SURFACE = 1;

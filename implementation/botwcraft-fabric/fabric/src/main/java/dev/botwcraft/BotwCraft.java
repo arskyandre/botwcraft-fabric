@@ -26,6 +26,8 @@ public final class BotwCraft implements ModInitializer {
 		dev.botwcraft.item.BotwPouchMenu.init();
 		dev.botwcraft.net.BotwNet.init();
 		dev.botwcraft.world.BotwDig.init();
+		dev.botwcraft.world.BotwTime.init();
+		dev.botwcraft.world.BotwNightSpawner.init();
 		ServerLifecycleEvents.SERVER_STARTED.register(BotwCraft::configureServer);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			// BOTW: no kit; the player spawns with no items and no armour (BotwCraft gave a
@@ -34,13 +36,16 @@ public final class BotwCraft implements ModInitializer {
 		});
 	}
 
-	/** The mirror world is a void that only exists to host the player; BOTW drives time and spawning. */
+	/**
+	 * The mirror world is a void that only exists to host the player. The other game drives the time (BotwTime);
+	 * Minecraft's monsters come out at night on its land (BotwNightSpawner, report 89).
+	 */
 	private static void configureServer(MinecraftServer server) {
 		GameRules rules = server.getGameRules();
 		rules.set(GameRules.ADVANCE_TIME, false, server);
 		rules.set(GameRules.ADVANCE_WEATHER, false, server);
-		rules.set(GameRules.SPAWN_MOBS, false, server);
-		rules.set(GameRules.SPAWN_MONSTERS, false, server);
+		rules.set(GameRules.SPAWN_MOBS, true, server);
+		rules.set(GameRules.SPAWN_MONSTERS, true, server);
 		rules.set(GameRules.SPAWN_PHANTOMS, false, server);
 		rules.set(GameRules.SPAWN_PATROLS, false, server);
 		rules.set(GameRules.SPAWN_WANDERING_TRADERS, false, server);

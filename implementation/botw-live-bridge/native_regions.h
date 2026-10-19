@@ -67,6 +67,11 @@ constexpr uint64_t kInnerMs=1500;
 constexpr uint64_t kAuditMs=20000;
 // Consecutive resumed harvests of one region before it counts as failed.
 constexpr uint32_t kMaxContinues=64;
+// The outer ring (report 89): regions 3 to kOuterReach around the player's across, one up or down, read for what is
+// farther from Minecraft's player than walking needs (monsters spawn and walk there; their ground must be known). It
+// takes only harvests that nothing near wanted (at most every second one of those), read once and again every
+// kOuterMs: a harvest a frame stays a harvest a frame.
+constexpr int kOuterReach=4;constexpr uint64_t kOuterMs=10000;
 struct Entry {
     uint64_t updated=0,attempted=0,hash=0,publishedHead=0,stableHead=0;bool complete=false;
     std::vector<botwcraft::proto::ColTri> triangles;
@@ -110,7 +115,7 @@ static uint64_t hashTriangles(const std::vector<botwcraft::proto::ColTri>& tris)
     return h;
 }
 struct Cache {
-    Stamp stamp;std::map<Key,Entry> entries;std::optional<Request> flight;
+    Stamp stamp;std::map<Key,Entry> entries;std::optional<Request> flight;uint64_t outerTurn=0,outerReads=0;
     uint64_t serial=0,deadline=0,skipped=0,evicted=0,rejected=0,completed=0,unknown=0,timeouts=0,retained=0,unchanged=0,revision=0,splits=0,partRestarts=0,reuses=0,fullReads=0,staticStale=0,chunks=0,chunkRestarts=0;
     // Why an answer was not taken (rejected counts them all): of another stamp, after its time, of no request in flight;
     // and the triangles left out of answers that were taken, with the last of them and its region.
@@ -132,7 +137,7 @@ struct Cache {
         // Bounded owned cache. A distant published region stays in Minecraft
         // (harmless far away); returning requires a fresh acquisition anyway.
         for(auto i=entries.begin();i!=entries.end();){
-            bool distant=false;for(int k=0;k<3;k++)distant|=std::abs(i->first[k]-center[k])>3;
+            bool distant=std::abs(i->first[1]-center[1])>3;for(int k=0;k<3;k+=2)distant|=std::abs(i->first[k]-center[k])>kOuterReach+1;
             if(distant){i=entries.erase(i);++evicted;++revision;}else ++i;
         }
         if(flight){
@@ -187,6 +192,17 @@ struct Cache {
         for(size_t i=0;i<pathCount;i++){
             bool outside=false;for(int k=0;k<3;k++)outside|=std::abs(path[i].first[k]-center[k])>2;
             if(outside)consider(path[i].first);
+        }
+        // The outer ring, when nothing nearer is wanted for walking (only the rest, tier 3, or nothing): every second time.
+        if(!chosen||std::get<0>(best)==3&&(++outerTurn&1)){
+            std::optional<Key> outer;double nearest=0;
+            for(int x=-kOuterReach;x<=kOuterReach;x++)for(int z=-kOuterReach;z<=kOuterReach;z++)for(int y=-1;y<=1;y++){
+                if(std::max(std::abs(x),std::abs(z))<=2)continue;
+                Key c{center[0]+x,center[1]+y,center[2]+z};auto it=entries.find(c);
+                if(it!=entries.end()&&(it->second.partsActive||it->second.continuing||now-it->second.attempted<kOuterMs))continue;
+                double d=double(x*x+z*z)+y*y*.5;if(!outer||d<nearest){outer=c;nearest=d;}
+            }
+            if(outer){chosen=outer;++outerReads;}
         }
         if(!chosen)return {};
         Request r;r.id=(1ull<<63)|++serial;r.stamp=stamp;r.key=*chosen;

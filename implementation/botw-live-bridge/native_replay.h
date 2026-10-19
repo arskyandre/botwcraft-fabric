@@ -58,7 +58,7 @@ static void publishedLifecycle(const std::vector<botwcraft::proto::ColTri>& geom
     // 4) Fast travel (no ageing) evicts published regions by distance.
     fill();auto evictedBefore=cache.evicted;
     for(int step=1;step<=4;step++){p[0]+=8;for(int i=0;i<6&&serve(true);i++)now+=1;}
-    evictions+=cache.evicted-evictedBefore;assert(cache.evicted>evictedBefore&&cache.entries.size()<=343);
+    evictions+=cache.evicted-evictedBefore;assert(cache.evicted>evictedBefore&&cache.entries.size()<=size_t((2*nativeRegions::kOuterReach+3)*(2*nativeRegions::kOuterReach+3)*7));
     if(clears())++w.distance;
     // 5) Coverage loss: nothing refreshes for a long time. Movement must pause
     // (covers false) while Minecraft keeps its last valid collision (no clear).
@@ -112,7 +112,7 @@ static int nativeReplay(const char* path){
             auto job=cache.next(p,velocity,now);assert(job);++jobs;
             std::vector<botwcraft::proto::ColTri> region;for(const auto& t:geometry)if(nativeGeometry::overlaps(t,job->lo,job->hi))region.push_back(t);
             assert(cache.finish(*job,false,std::move(region),now+1));double head[]{p[0]+.3,p[1]+1.8,p[2]+.3};
-            assert(!cache.covers(p,head,now+2,UINT64_MAX));assert(cache.entries.size()<=343);now+=100;
+            assert(!cache.covers(p,head,now+2,UINT64_MAX));assert(cache.entries.size()<=size_t((2*nativeRegions::kOuterReach+3)*(2*nativeRegions::kOuterReach+3)*7));now+=100;
         }
         assert(cache.evicted>0);evictions+=cache.evicted;
         auto stale=cache.next(origin,velocity,now);assert(stale);cache.reset(3,8,0x5678);

@@ -567,6 +567,7 @@ static bool liveMcNow(botwcraft::proto::McState& out){
 #include "rune_items.h"
 #include "memfind.h"
 #include "pouch.h"
+#include "worldtime.h"
 #include "save_link.h"
 #include "lab_vector.h"
 #include "hud_hide.h"
@@ -677,7 +678,7 @@ static DWORD WINAPI worker(void*) {
         if(resourcesFailed.load()&&live::base&&!live::failed)live::fault("GPU-resources");
         physical::poll();
         nativeDamage::poll();
-        runeOwned::poll();memfind::poll();pouch::poll();
+        runeOwned::poll();memfind::poll();pouch::poll();worldTime::poll();
         saveLink::poll();
         actors::poll();
         water::poll();

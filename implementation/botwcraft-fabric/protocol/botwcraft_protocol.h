@@ -93,7 +93,7 @@ namespace botwcraft::proto
 		float         yaw, pitch;        // authoritative look (MC degrees)
 		std::uint32_t teleportSeq;       // MC teleports its player to pos when this changes
 		std::uint32_t viewportW, viewportH;
-		float         gameHour;
+		float         gameHour;        // the other game's time of day in hours (0 to 24), -1 not known yet
 	};
 	static_assert(sizeof(BotwState) == 0x40);
 
@@ -289,6 +289,7 @@ namespace botwcraft::proto
 		// 4 diamond, 5 netherite), weapon = HitWeapon of the held item. With kSwingHeld nothing is swung:
 		// the held item's class or tier changed (sent ahead, so that the weapon is ready).
 		kEvSwing = 6,
+		kEvSetTime = 7,     // BOTW bridge (report 89): Minecraft's time was set (/time): a = the hour (0 to 24) for the other game
 	};
 
 	enum SwingOn : std::uint32_t

@@ -212,6 +212,7 @@ static void entities(){
 }
 namespace actors {static void hit(const botwcraft::proto::McEvent&);}
 namespace swing {static void asked(const botwcraft::proto::McEvent&);static bool aimedAt(uint32_t actor,uint32_t& heldMs);static bool ownsThings();}
+namespace worldTime {static float hour();static void set(float hour);}
 namespace live {
 static void events(){
     auto ring=base+p::kOffEventRing;auto& h=*reinterpret_cast<uint64_t*>(ring);auto& t=*reinterpret_cast<uint64_t*>(ring+0x40);
@@ -219,12 +220,13 @@ static void events(){
     if(head<tail||head-tail>p::kEventRingEntries){fault("mc-event-ring-distance");return;}
     while(tail<head){
         p::McEvent value;memcpy(&value,ring+0x80+(tail&(p::kEventRingEntries-1))*sizeof(value),sizeof(value));
-        if(value.type<p::kEvHitActor||value.type>p::kEvSwing){fault("mc-event-type");return;}
+        if(value.type<p::kEvHitActor||value.type>p::kEvSetTime){fault("mc-event-type");return;}
         for(float f:{value.a,value.b,value.c,value.d})if(!std::isfinite(f)){fault("mc-event-finite");return;}
         // A blow of Minecraft's player on an actor's stand-in goes to that actor (actors.h). The rest is not acted on yet.
         if(value.type==p::kEvHitActor)actors::hit(value);
         else if(value.type==p::kEvPlayerDied){peerDeathCause.store(value.flags);peerDeathAttacker.store(value.formId);peerDiedAt.store(GetTickCount64());}   // Steve's death is Link's (physical.h, hearts())
         else if(value.type==p::kEvSwing)swing::asked(value);   // the attack click: a weapon of the game's swung there (swing.h)
+        else if(value.type==p::kEvSetTime)worldTime::set(value.a);   // Minecraft's /time set: the game's time (worldtime.h)
         else event("{\"event\":\"ipc_ignored_event\",\"session\":%llu,\"tail\":%llu,\"type\":%u,\"form_id\":%u}",session,tail,value.type,value.formId);
         atom(t).store(++tail,std::memory_order_release);
     }
@@ -245,7 +247,7 @@ static void poll(FILE* log){
     walking::poll();
     p::BotwState sky{};sky.flags=body::allowed()?p::kBotwInGame:p::kBotwMenuOpen;
     commonView();if(physicalActive.load()){commonYaw=physicalYaw.load();commonPitch=physicalPitch.load();}sky.yaw=commonYaw;sky.pitch=commonPitch;
-    sky.worldId=1;sky.collisionEpoch=1;sky.posY=100;sky.teleportSeq=1;sky.viewportW=std::min(hostSceneW.load(),p::kMaxOverlayW);sky.viewportH=std::min(hostSceneH.load(),p::kMaxOverlayH);sky.gameHour=12;
+    sky.worldId=1;sky.collisionEpoch=1;sky.posY=100;sky.teleportSeq=1;sky.viewportW=std::min(hostSceneW.load(),p::kMaxOverlayW);sky.viewportH=std::min(hostSceneH.load(),p::kMaxOverlayH);sky.gameHour=worldTime::hour();
     walking::configure(sky);
     auto dst=at<p::BotwState>(p::kOffBotwState);
     if(!botwWriteBusy.test_and_set(std::memory_order_acquire)){auto seq=atom(dst->seq);auto s=seq.load(std::memory_order_relaxed);
