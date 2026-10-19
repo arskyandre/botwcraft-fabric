@@ -434,6 +434,7 @@ namespace botwcraft::proto
 		kPouchAdd = 1,     // value: how many, or a weapon's life * 100
 		kPouchRemove = 2,  // value: how many
 		kPouchEquip = 3,   // the weapon the player holds is Link's equipped one: name (empty: none), value its durability * 100 as Minecraft has it
+		kPouchWear = 4,    // the armour the player wears is Link's: value the part (4 head, 5 upper, 6 lower: the pouch's types), name the armour (empty: none)
 	};
 
 	struct PouchRequest

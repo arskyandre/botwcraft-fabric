@@ -79,17 +79,29 @@ public final class BotwMatches {
 		return BY_ITEM.get(stack.getItem());
 	}
 
-	/** A weapon, bow or shield of the game: each one is its own (one to a Minecraft stack, its own durability). */
+	/** A weapon, bow, shield or piece of armour of the game: each one is its own (one to a Minecraft stack, its own value). */
 	public static boolean single(String name) {
 		BotwItemInfo.Info info = BotwItemInfo.of(name);
-		return info != null && info.weapon();
+		return info != null && (info.weapon() || info.armor());
+	}
+
+	/** One of the game's single things with its value (a weapon's durability, an armour's dye). */
+	public static ItemStack single(String name, int value) {
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		return info != null && info.armor() ? BotwItems.armor(name, value) : BotwItems.weapon(name, value);
+	}
+
+	/** A new one's value: a weapon at full durability, an armour undyed. */
+	public static int fresh(String name) {
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		return info == null || info.armor() ? 0 : info.life() * 100;
 	}
 
 	/** What the game's thing is in Minecraft: n of its first match, or a botw_item (a weapon at full durability). */
 	public static ItemStack stack(String name, int n) {
 		List<Item> items = MATCHES.get(name);
 		if (items == null && single(name)) {
-			return BotwItems.weapon(name, BotwItemInfo.of(name).life() * 100);
+			return single(name, fresh(name));
 		}
 		return items != null ? new ItemStack(items.get(0), n) : BotwItems.stack(name, n);
 	}

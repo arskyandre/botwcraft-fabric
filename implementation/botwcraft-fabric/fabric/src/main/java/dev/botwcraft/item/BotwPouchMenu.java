@@ -168,7 +168,7 @@ public final class BotwPouchMenu extends ChestMenu {
 				if (held.isEmpty() && entry != null && entry.takes()) {
 					int k = BotwItemSync.outOfPouch(entry.name, entry.single ? 1 : mostOf(entry.name));
 					if (k > 0) {
-						inventory.setItem(button, entry.single ? BotwItems.weapon(entry.name, entry.value) : BotwMatches.stack(entry.name, k));
+						inventory.setItem(button, entry.single ? BotwMatches.single(entry.name, entry.value) : BotwMatches.stack(entry.name, k));
 					}
 				} else if (!held.isEmpty() && entry == null && BotwMatches.botwName(held) != null) {
 					held.shrink(BotwItemSync.intoPouch(BotwMatches.botwName(held), held.getCount()));
@@ -195,7 +195,7 @@ public final class BotwPouchMenu extends ChestMenu {
 			Entry entry = pouch.entry(index);
 			if (entry != null && entry.counted) {
 				BotwItemSync.fromPouch(server, entry.name, 64);
-			} else if (entry != null && entry.single && server.getInventory().add(BotwItems.weapon(entry.name, entry.value))) {
+			} else if (entry != null && entry.single && server.getInventory().add(BotwMatches.single(entry.name, entry.value))) {
 				BotwItemSync.outOfPouch(entry.name, 1);
 			}
 		} else {
@@ -295,7 +295,7 @@ public final class BotwPouchMenu extends ChestMenu {
 				stack.setCount(Math.clamp(e.value, 1, 99));
 				lines.add(Component.literal("In the pouch: " + e.value));
 			} else {
-				stack = e.single ? BotwItems.weapon(e.name, e.value) : BotwItems.stack(e.name, 1);
+				stack = e.single ? BotwMatches.single(e.name, e.value) : BotwItems.stack(e.name, 1);
 				if (e.type <= Proto.POUCH_SHIELD && e.type != Proto.POUCH_ARROW) {
 					lines.add(Component.literal("Durability: " + e.value / 100));
 				}
@@ -336,7 +336,7 @@ public final class BotwPouchMenu extends ChestMenu {
 			int k = BotwItemSync.outOfPouch(e.name, e.single ? 1 : Math.min(n, mostOf(e.name)));
 			refreshed = 0;
 			refresh();
-			return k <= 0 ? ItemStack.EMPTY : e.single ? BotwItems.weapon(e.name, e.value) : BotwMatches.stack(e.name, k);
+			return k <= 0 ? ItemStack.EMPTY : e.single ? BotwMatches.single(e.name, e.value) : BotwMatches.stack(e.name, k);
 		}
 
 		@Override

@@ -49,7 +49,7 @@ public final class Proto {
 		POUCH_LOWER = 6, POUCH_MATERIAL = 7, POUCH_FOOD = 8, POUCH_KEY = 9;
 	public static final long POUCH_REQUESTS = 0xE000, PQ_HEAD = 0x00, PQ_TAIL = 0x40, PQ_DATA = 0x80, POUCH_REQUEST_BYTES = 80;
 	public static final int POUCH_REQUEST_ENTRIES = 64;
-	public static final int POUCH_ADD = 1, POUCH_REMOVE = 2, POUCH_EQUIP = 3;
+	public static final int POUCH_ADD = 1, POUCH_REMOVE = 2, POUCH_EQUIP = 3, POUCH_WEAR = 4;
 
 	// Input types added in v5
 	public static final int IN_HURT = 7;

@@ -38,7 +38,7 @@ use what an earlier one defined). `build.ps1` compiles it with `g++ -std=c++23`.
 | `link_bones.h` | Link's skeleton read from the game's memory, for the player model in scenes. |
 | `swing.h` | Minecraft's blow as the swing of a weapon of the game's (the weapon's attack sensor). |
 | `runes.h`, `rune_items.h` | The runes: which ones the game's player owns, and working them from Minecraft's items. |
-| `pouch.h` | Link's inventory, read from the game's own list ten times a second, for Minecraft's `PouchTable` (and `lab/pouch.json`); Minecraft's requests to add or take items. |
+| `pouch.h` | Link's inventory, read from the game's own list ten times a second, for Minecraft's `PouchTable` (and `lab/pouch.json`); Minecraft's requests to add or take items, and the weapon held and armour worn. |
 | `memfind.h` | A lab tool: searches the game's memory for a text (`lab/memfind.txt`), to find where the game keeps something. |
 | `save_link.h` | When the game has written or loaded a save, and which: told to the mod, which keeps the player's things with each save. |
 | `hud_hide.h` | Hides parts of the game's HUD while Minecraft has the player: finds the game's layout objects in memory by name and clears their panes' "visible" bits. |
@@ -64,7 +64,7 @@ use what an earlier one defined). `build.ps1` compiles it with `g++ -std=c++23`.
 | `render.h` | The plain draw path and the overlay (Minecraft's HUD over the final picture). |
 | `mesh.vert`, `mesh.frag`, `gbuffer.frag`, `shadow.frag`, `hdr.frag`, `overlay.vert`, `overlay.frag` | The shaders. |
 | `walls.h` | Minecraft's solid blocks as ground and walls in the game's physics. |
-| `spawn.h` | Asks the game for one of its own objects at a place (used by tests); adds to and takes from Link's inventory by the game's own functions (`pouch-add`, `pouch-remove`). |
+| `spawn.h` | Asks the game for one of its own objects at a place (used by tests); adds to and takes from Link's inventory by the game's own functions (`pouch-add`, `pouch-remove`); has the game make armour and put it on Link (`armor NAME SLOT`: the equipment manager makes it, then the player's flag to take new equipment is set under its lock). |
 
 ### Tools inside the DLL for finding things out
 

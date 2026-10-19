@@ -12,7 +12,7 @@
 // What is read goes to lab/pouch.json (when it changes) and a `pouch` event (how many, a hash), and to Minecraft:
 // the protocol's PouchTable (version 23). Minecraft's requests (PouchRequest: add, remove) are done by the game's own
 // functions (spawn.h, pouch-add and pouch-remove); the table's `done` says which request the game has answered.
-namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);}
+namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);static void armorAsk(const char* name,int slot,int value);}
 namespace swing {static void hold(const char* name,int value);}
 namespace pouch {
 constexpr uint32_t kStringWord=0x1021B524,kMost=420;
@@ -60,6 +60,26 @@ static bool setValue(uint32_t at,const char* name,int value){
     Item it;if(!item(at,it)||strncmp(it.name,name,64))return false;
     uint32_t v=__builtin_bswap32(uint32_t(value));return poke(at+0x10,&v,4);
 }
+// Report 88, step 8: the armour Steve wears is Link's (type 4 head, 5 upper, 6 lower). Equipped in the list as the
+// weapons are, then made and put on by the game's own functions (spawn.h, armor); none: the game's default for the part.
+static bool wear(const char* name,int type){
+    if(type<4||type>6)return false;
+    if(name[0]){
+        uint32_t at=find(name,0);Item it;
+        if(!at||!item(at,it)||it.type!=type){event("{\"event\":\"pouch_change\",\"state\":\"wear-refused\",\"name\":\"%s\",\"type\":%d,\"found\":%u}",name,type,at);return false;}
+        if(!equip(at))return false;
+        spawn::armorAsk(name,type-1,it.value);return true;
+    }
+    uint32_t h=head.load(),node=h;Item it;bool worn=false;if(!h)return false;
+    for(unsigned k=0;k<=kMost;k++){
+        node=next(node);if(!node||node==h)break;
+        if(!item(node,it))return false;
+        if(it.type!=type||!it.equipped)continue;
+        uint8_t none=0;if(!poke(node+0x14,&none,1))return false;worn=true;
+    }
+    if(worn)spawn::armorAsk("",type-1,0);
+    return true;
+}
 static int valueOf(uint32_t at,const char* name){Item it;return item(at,it)&&!strncmp(it.name,name,64)?it.value:-1;}
 static std::atomic<uint32_t> doneSerial{0};
 static void done(uint32_t serial){if(serial)doneSerial.store(serial);}
@@ -83,7 +103,8 @@ static void requests(){
         botwcraft::proto::PouchRequest r;memcpy(&r,ring+0x80+(tail&(botwcraft::proto::kPouchRequestEntries-1))*sizeof(r),sizeof(r));r.name[63]=0;
         bool plain=r.name[0]!=0;for(const char* c=r.name;*c;c++)plain&=*c>0x20&&*c<0x7F&&*c!='"'&&*c!=92;
         if(r.kind==botwcraft::proto::kPouchEquip&&(plain||!r.name[0])){swing::hold(r.name,r.value);done(r.serial);}
-        else if(plain&&(r.kind==botwcraft::proto::kPouchAdd||r.kind==botwcraft::proto::kPouchRemove)&&r.value>0)spawn::pouchAsk(r.name,int(r.kind),r.value,r.serial);
+        else if(r.kind==botwcraft::proto::kPouchWear&&(plain||!r.name[0])){wear(r.name,r.value);done(r.serial);}
+        else if(plain&&(r.kind==botwcraft::proto::kPouchAdd&&r.value>=0||r.kind==botwcraft::proto::kPouchRemove&&r.value>0))spawn::pouchAsk(r.name,int(r.kind),r.value,r.serial);   // add 0: a piece of armour, undyed
         else{event("{\"event\":\"pouch_change\",\"state\":\"request-refused\",\"kind\":%u,\"value\":%d,\"serial\":%u}",r.kind,r.value,r.serial);done(r.serial);}
         live::atom(t).store(++tail,std::memory_order_release);
     }

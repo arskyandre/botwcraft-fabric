@@ -48,6 +48,7 @@ public final class BotwItemSync {
 	/** Count anew (a save of the other game was loaded, and BotwSaves put back what the player carried with it). */
 	public static void rebase() {
 		based = false;
+		BotwArmor.reset();
 	}
 
 	/** The game's counts of the things kept by count. */
@@ -210,10 +211,12 @@ public final class BotwItemSync {
 	 */
 	private static boolean askSingle(ServerPlayer player, BotwLink.Pouch pouch, String name, int dm) {
 		List<ItemStack> spare = match(player, pouch, name).stacks();
+		boolean armor = BotwItemInfo.of(name).armor();
 		int serial = 0;
 		for (int i = 0; i < dm; i++) {
-			int value = i < spare.size() ? BotwItems.valueOf(spare.get(i)) : BotwItemInfo.of(name).life() * 100;
-			int s = BotwLink.pushPouchRequest(Proto.POUCH_ADD, Math.max(value, 100), name);
+			int value = i < spare.size() ? BotwItems.valueOf(spare.get(i)) : BotwMatches.fresh(name);
+			// the request's value: a weapon's durability, or a piece of armour's dye (0: none)
+			int s = BotwLink.pushPouchRequest(Proto.POUCH_ADD, armor ? Math.max(value, 0) : Math.max(value, 100), name);
 			if (s == 0) {
 				break;
 			}
@@ -250,9 +253,15 @@ public final class BotwItemSync {
 	public record Unmatched(List<BotwLink.PouchItem> items, List<ItemStack> stacks) {
 	}
 
+	/** Whether the game's counts are agreed (BotwArmor waits for it before it dresses Steve as Link). */
+	public static boolean ready() {
+		return based;
+	}
+
 	/**
-	 * Pairs the player's stacks of a weapon with the pouch's items of that name: the stack in his main hand with the
-	 * equipped item, the rest by the nearest durability. What is left on either side is returned.
+	 * Pairs the player's stacks of a weapon or armour with the pouch's items of that name: the stack in his main hand
+	 * (the armour slot of its part) with the equipped item, the rest by the nearest durability. What is left on either
+	 * side is returned.
 	 */
 	public static Unmatched match(ServerPlayer player, BotwLink.Pouch pouch, String name) {
 		List<BotwLink.PouchItem> items = new ArrayList<>();
@@ -274,7 +283,8 @@ public final class BotwItemSync {
 		if (player.containerMenu == player.inventoryMenu && name.equals(BotwItems.nameOf(player.containerMenu.getCarried()))) {
 			stacks.add(player.containerMenu.getCarried());
 		}
-		ItemStack hand = player.getMainHandItem();
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		ItemStack hand = info != null && info.armor() ? player.getItemBySlot(BotwArmor.slotOf(info.armorType())) : player.getMainHandItem();
 		if (stacks.remove(hand)) {
 			BotwLink.PouchItem equipped = items.stream().filter(BotwLink.PouchItem::equipped).findFirst().orElse(null);
 			if (equipped != null) {
@@ -333,7 +343,7 @@ public final class BotwItemSync {
 		int given = 0;
 		if (BotwMatches.single(name)) {
 			for (BotwLink.PouchItem item : match(player, BotwLink.readPouch(), name).items()) {
-				if (given >= k || !player.getInventory().add(BotwItems.weapon(name, item.value()))) {
+				if (given >= k || !player.getInventory().add(BotwMatches.single(name, item.value()))) {
 					break;
 				}
 				given++;

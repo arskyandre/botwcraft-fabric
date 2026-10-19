@@ -1713,6 +1713,12 @@ cmpwi r12, 6
 beq ActorSpawnItemGet
 cmpwi r12, 7
 beq ActorSpawnRemoveItem
+cmpwi r12, 8
+beq ActorSpawnArmor
+cmpwi r12, 9
+beq ActorSpawnDefaultArmor
+cmpwi r12, 10
+beq ActorSpawnTakeArmor
 bl 0x037B5E8C
 b ActorSpawnAnswer
 ActorSpawnWeapon:
@@ -1726,6 +1732,26 @@ bl 0x02EB53E4
 b ActorSpawnAnswer
 ActorSpawnRemoveItem:
 bl 0x02EB6258
+b ActorSpawnAnswer
+ActorSpawnArmor:
+bl 0x02A15E44
+b ActorSpawnAnswer
+ActorSpawnDefaultArmor:
+bl 0x02A164C4
+b ActorSpawnAnswer
+; r3 the player: its flag 0x20 (word 0x894) under its lock (0x858), as 02D369A8 sets it: take the equipment made.
+ActorSpawnTakeArmor:
+stw r31, 0xE8(r1)
+addi r31, r3, 0x858
+mr r3, r31
+bl 0x030BB668
+lwz r0, 0x3C(r31)
+ori r0, r0, 0x20
+stw r0, 0x3C(r31)
+mr r3, r31
+bl 0x030BB69C
+li r3, 1
+lwz r31, 0xE8(r1)
 b ActorSpawnAnswer
 ActorSpawnDelete:
 bl 0x0378A374

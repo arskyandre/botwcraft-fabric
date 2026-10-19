@@ -2215,7 +2215,7 @@ def keys_plan(out, keeper):
     """
     import os, re, os_input as i
     acts = Actions(out, keeper); report = {'words': os.environ.get('BRIDGE_KEYS', '').split(), 'steps': []}; log = LAB / 'minecraft/logs/latest.log'
-    codes = {'F7': 0x76, 'G': 0x47, 'BACK': 0x08, 'UP': 0x26, 'DOWN': 0x28, 'LEFT': 0x25, 'RIGHT': 0x27, 'E': 0x45, 'ESC': 0x1B,
+    codes = {'F7': 0x76, 'F8': 0x77, 'G': 0x47, 'BACK': 0x08, 'UP': 0x26, 'DOWN': 0x28, 'LEFT': 0x25, 'RIGHT': 0x27, 'E': 0x45, 'ESC': 0x1B,
              'Q': 0x51, 'Z': 0x5A, 'C': 0x43, 'X': 0x58, 'Y': 0x59, 'TAB': 0x09, 'M': 0x4D, 'H': 0x48,
              'W': 0x57, 'A': 0x41, 'S': 0x53, 'D': 0x44, 'SPACE': 0x20, 'SHIFT': 0xA0, 'CTRL': 0xA2, **{str(n): 0x30 + n for n in range(1, 10)}}
     switches = set(); marks = {'frames': None}

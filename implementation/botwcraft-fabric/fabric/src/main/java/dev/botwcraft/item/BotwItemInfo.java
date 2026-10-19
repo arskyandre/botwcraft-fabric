@@ -27,6 +27,20 @@ public final class BotwItemInfo {
 			return kind.equals("WeaponSmallSword") || kind.equals("WeaponLargeSword") || kind.equals("WeaponSpear");
 		}
 
+		/** The pouch's type of a piece of armour (4 head, 5 upper, 6 lower), 0 for anything else. */
+		public int armorType() {
+			return switch (kind) {
+				case "ArmorHead" -> 4;
+				case "ArmorUpper" -> 5;
+				case "ArmorLower" -> 6;
+				default -> 0;
+			};
+		}
+
+		public boolean armor() {
+			return armorType() != 0;
+		}
+
 		/** BOTW's rule for the off hand: no shield with these. */
 		public boolean twoHanded() {
 			return kind.equals("WeaponLargeSword") || kind.equals("WeaponBow");

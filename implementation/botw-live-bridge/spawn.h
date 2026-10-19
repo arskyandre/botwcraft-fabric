@@ -56,9 +56,19 @@
 #pragma once
 namespace spawn {
 constexpr uint32_t kPouchMgr=0x10469978,kItemGet=0x02EB53E4,kRemoveItem=0x02EB6258;
+// Report 88, step 8: CreatePlayerEquipActorMgr::requestCreateArmor (02A15E44, named by the game's string; r3 the manager,
+// r4 the slot: 3 head, 4 upper, 5 lower; r5 the name as a string object; r6 the pouch item's value (its dye); r7 a string
+// object naming who asks: the game's pouch code passes "PauseMenuDataMgr", 1021B71C) and the game's own default armour
+// for a slot (02A164C4: r3 the manager, r4 the slot, r5 who asks), as the pouch code calls them (02EB8818, 02EB8768).
+constexpr uint32_t kCreateArmor=0x02A15E44,kDefaultArmor=0x02A164C4,kPouchMgrName=0x1021B71C;
+// The armour made is not yet worn: the player takes what the manager has ready (a slot's state, at the manager's
+// 0x98 + slot * 0x5C, is 2; 02A157C8) only when its flag 0x20 (word 0x894, under the lock at 0x858; set by 02D369A8,
+// read each update at 02D5DE14, all flags cleared at 02D62298) asks it to (02D6F224 takes every slot). So, once the
+// slot is ready, the pack sets that flag the game's way (r12 = 10, r3 the player).
+constexpr uint32_t kSlotStates=0x98,kSlotBytes=0x5C;
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;};
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;};
 static std::mutex mutex;static std::deque<Request> queue;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
@@ -148,6 +158,24 @@ static void next(CPU* c){
         }
         actors::seekName[0]=0;holding=weapon;c->gpr[3]=player;c->gpr[4]=uint32_t(current.slot);c->gpr[5]=weapon;c->gpr[6]=0;c->gpr[7]=0;c->gpr[12]=5;++thisUpdate;return;
     }
+    if(current.takeSlot){   // the armour asked for: worn once the manager has it ready
+        uint32_t equip=0,state=0,player=body::identityActor.load();
+        bool ready=player&&actors::word(kEquipCreator,equip)&&equip>=0x10000000&&actors::word(equip+kSlotStates+uint32_t(current.takeSlot)*kSlotBytes,state)&&state==2;
+        if(!ready){
+            if(GetTickCount64()-current.since<5000){std::lock_guard lock(mutex);queue.push_back(current);++waiting;thisUpdate=kEachUpdate;return;}
+            event("{\"event\":\"actor_spawn\",\"state\":\"armor-not-ready\",\"name\":\"%s\",\"slot\":%d,\"slot_state\":%u}",current.name,current.takeSlot,state);return;
+        }
+        c->gpr[3]=player;c->gpr[12]=10;++thisUpdate;return;
+    }
+    if(current.armorSlot){
+        uint32_t equip=0;if(!actors::word(kEquipCreator,equip)||equip<0x10000000){event("{\"event\":\"actor_spawn\",\"state\":\"refused\",\"name\":\"%s\",\"equip_creator\":%u}",current.name,equip);return;}
+        auto p=base+pack;memset(p,0,0x20+kNameBytes);put(p,pack+0x20);put(p+4,kStringTable);put(p+0x10,kPouchMgrName);put(p+0x14,kStringTable);
+        memcpy(p+0x20,current.name,strnlen(current.name,kNameBytes-1));
+        c->gpr[3]=equip;c->gpr[4]=uint32_t(current.armorSlot);
+        if(current.name[0]){c->gpr[5]=pack;c->gpr[6]=uint32_t(current.armorValue);c->gpr[7]=pack+0x10;c->gpr[12]=8;}
+        else{c->gpr[5]=pack+0x10;c->gpr[12]=9;}   // none: the game's default armour for the slot
+        ++thisUpdate;return;
+    }
     if(current.weaponLife>0){
         size_t slot=std::find(names.begin(),names.end(),current.name)-names.begin();uint32_t equip=0;
         if(slot==names.size()&&slot<kNameSlots){names.push_back(current.name);char padded[kNameBytes]{};strncpy(padded,current.name,kNameBytes-1);memcpy(base+room+slot*kNameBytes,padded,kNameBytes);}
@@ -202,11 +230,17 @@ static void result(CPU* c){
     if(current.remove>=0){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"slot\":%d}",yes?"delete-asked":"delete-declined",current.remove);return;}
     if(current.pouch){pouch::done(current.pouchSerial);event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
+    if(current.takeSlot){event("{\"event\":\"actor_spawn\",\"state\":\"armor-to-be-worn\",\"name\":\"%s\",\"slot\":%d}",current.name,current.takeSlot);return;}
+    if(current.armorSlot){
+        event("{\"event\":\"actor_spawn\",\"state\":\"armor-asked\",\"name\":\"%s\",\"slot\":%d,\"value\":%d,\"r3\":%u}",current.name,current.armorSlot,current.armorValue,c->gpr[3]);
+        Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=current.armorSlot;take.since=GetTickCount64();ask(take);return;}
     if(current.weaponLife>0){event("{\"event\":\"actor_spawn\",\"state\":\"weapon-asked\",\"name\":\"%s\",\"life\":%d,\"r3\":%u}",current.name,current.weaponLife,c->gpr[3]);return;}
     accepted+=yes;
     event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"name\":\"%s\",\"at\":[%.6g,%.6g,%.6g],\"scale\":[%.6g,%.6g,%.6g],\"scaled\":%d,\"as_the_map\":%d,\"pack\":%d,\"extras\":%d,\"first_key\":\"%s\",\"first_text\":\"%s\",\"asked\":%u,\"accepted\":%u}",
         yes?"accepted":"declined",current.name,current.at[0],current.at[1],current.at[2],current.scale[0],current.scale[1],current.scale[2],int(current.scaled),int(current.map),int(current.pack),current.extras,current.extras?current.key[0]:"",current.extras?current.text[0]:"",asked,accepted);
 }
+// pouch.h: the armour Steve wears put on Link (slot 3 head, 4 upper, 5 lower; name "" the game's default), as `armor`.
+static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);}
 // pouch.h: Minecraft's request, as pouch-add and pouch-remove (a count of n removals is n requests; the last
 // carries the serial, so the table says done once all are).
 static void pouchAsk(const char* name,int kind,int value,uint32_t serial){
@@ -234,6 +268,12 @@ static void poll(){
             std::string which;if(!(in>>which)||which.size()>=sizeof(actors::seekName))continue;
             bool plain=true;for(char ch:which)plain&=ch>0x20&&ch<0x7F&&ch!='"'&&ch!=92;if(!plain)continue;
             strncpy(r.name,which.c_str(),kNameBytes-1);strncpy(actors::seekName,which.c_str(),sizeof(actors::seekName)-1);actors::seekFound=0;actors::seekWithin=400;r.hold=true;r.since=GetTickCount64();if(!(in>>r.slot)||r.slot<0||r.slot>5)r.slot=0;ask(r);continue;
+        }
+        if(name=="armor"){   // armor NAME SLOT [VALUE]: Link wears it (slot 3 head, 4 upper, 5 lower); NAME - : the game's default
+            std::string which;int slot=0,value=0;if(!(in>>which>>slot)||which.size()>=kNameBytes||slot<3||slot>5)continue;
+            bool plain=true;for(char ch:which)plain&=ch>0x20&&ch<0x7F&&ch!='"'&&ch!=92;if(!plain)continue;
+            if(!(in>>value))value=0;
+            if(which!="-")strncpy(r.name,which.c_str(),kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);continue;
         }
         if(name=="weapon"){
             std::string which;int life=0;if(!(in>>which)||which.size()>=kNameBytes)continue;

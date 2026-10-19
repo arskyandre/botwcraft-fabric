@@ -11,7 +11,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -19,6 +18,13 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.Weapon;
+import net.minecraft.world.item.equipment.EquipmentAsset;
+import net.minecraft.world.item.equipment.EquipmentAssets;
+import net.minecraft.world.item.equipment.Equippable;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.enchantment.Enchantable;
 
 /**
@@ -76,11 +82,34 @@ public final class BotwItems {
 		return stack;
 	}
 
+	/**
+	 * One of the game's pieces of armour (report 88, step 8): one to a stack, worn in Minecraft's helmet, chestplate or
+	 * leggings slot. No Minecraft armour points: the game's own defence counts, as Link wears it (BotwArmor). On Steve
+	 * it looks like the nearest Minecraft armour by the game's defence. Value: the game's (its dye, 0 none).
+	 */
+	public static ItemStack armor(String name, int value) {
+		ItemStack stack = stack(name, 1);
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		if (info == null || !info.armor()) {
+			return stack;
+		}
+		int defence = info.defence();
+		ResourceKey<EquipmentAsset> look = defence < 4 ? EquipmentAssets.LEATHER : defence < 12 ? EquipmentAssets.IRON
+			: defence < 20 ? EquipmentAssets.DIAMOND : EquipmentAssets.NETHERITE;
+		Holder<SoundEvent> sound = defence < 4 ? SoundEvents.ARMOR_EQUIP_LEATHER : defence < 12 ? SoundEvents.ARMOR_EQUIP_IRON
+			: defence < 20 ? SoundEvents.ARMOR_EQUIP_DIAMOND : SoundEvents.ARMOR_EQUIP_NETHERITE;
+		stack.set(DataComponents.MAX_STACK_SIZE, 1);
+		stack.set(DataComponents.EQUIPPABLE, Equippable.builder(BotwArmor.slotOf(info.armorType())).setEquipSound(sound).setAsset(look)
+			.setDamageOnHurt(false).build());
+		stack.set(BOTW_VALUE, value);
+		return stack;
+	}
+
 	/** The game's durability of a weapon stack: its own value while Minecraft's bar agrees with it, else the bar's points. */
 	public static int valueOf(ItemStack stack) {
 		Integer max = stack.get(DataComponents.MAX_DAMAGE);
 		if (max == null) {
-			return 0;
+			return stack.getOrDefault(BOTW_VALUE, 0); // a piece of armour: its dye
 		}
 		int points = max - stack.getDamageValue();
 		Integer value = stack.get(BOTW_VALUE);
