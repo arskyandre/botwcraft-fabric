@@ -15,7 +15,7 @@
 namespace botwcraft::proto
 {
 	inline constexpr std::uint32_t kMagic = 0x43594B53;  // "SKYC": the layout's origin, SkyCraft
-	inline constexpr std::uint32_t kVersion = 22;
+	inline constexpr std::uint32_t kVersion = 23;
 	inline constexpr wchar_t       kMappingName[] = L"Local\\BotwCraft_v1";
 
 	// SkyCraft's scale for Skyrim (1 block == 70 of its units). Kept for the layout; BOTW's scale is the bridge's own.
@@ -41,7 +41,9 @@ namespace botwcraft::proto
 	inline constexpr std::uint64_t kOffWorldEntities = 0x1C000;  // MC -> BOTW, see WorldEntities
 	inline constexpr std::uint64_t kOffRenderRing = kOffOverlayPixels + kOverlaySlotBytes * kOverlaySlots;
 	inline constexpr std::uint64_t kRenderRingBytes = 64ull << 20;
-	inline constexpr std::uint64_t kMappingBytes = kOffRenderRing + kRenderRingBytes;
+	inline constexpr std::uint64_t kOffPouch = kOffRenderRing + kRenderRingBytes;  // BOTW bridge (version 23): see PouchTable
+	inline constexpr std::uint64_t kPouchBytes = 0x10000;
+	inline constexpr std::uint64_t kMappingBytes = kOffPouch + kPouchBytes;
 
 	// ---- header @0x0 ------------------------------------------------------------------------
 	struct Header
@@ -383,6 +385,67 @@ namespace botwcraft::proto
 	};
 	static_assert(sizeof(WorldEntities) == 0x40 + sizeof(WorldEntity) * kMaxWorldEntities);
 	static_assert(kOffWorldEntities + sizeof(WorldEntities) <= kOffCollisionRing);
+
+	// ---- Link's inventory @kOffPouch (BOTW bridge, version 23) ---------------------------------------
+	// The game's own list of what Link carries (its PauseMenuDataMgr), in the game's order, written by the bridge
+	// (seqlock) when it changes. Items the game no longer has go; the table is the truth for both games.
+	inline constexpr std::uint32_t kPouchMost = 420;
+
+	enum PouchType : std::int32_t
+	{
+		kPouchSword = 0, kPouchBow = 1, kPouchArrow = 2, kPouchShield = 3,
+		kPouchHead = 4, kPouchUpper = 5, kPouchLower = 6, kPouchMaterial = 7, kPouchFood = 8, kPouchKey = 9,
+	};
+
+	enum PouchFlags : std::uint32_t
+	{
+		kPouchEquipped = 1u << 0,
+	};
+
+	struct PouchRecord
+	{
+		std::int32_t  type;       // PouchType
+		std::int32_t  value;      // a count; a weapon's or shield's life * 100; armour 0
+		std::uint32_t flags;      // PouchFlags
+		std::int32_t  reserved[13];  // the weapon's bonus and a dish's effects, later
+		char          name[64];   // the game's actor name (Item_Fruit_A), NUL-terminated
+	};
+	static_assert(sizeof(PouchRecord) == 128);
+
+	struct PouchTable
+	{
+		std::uint32_t seq;
+		std::uint32_t count;
+		std::uint32_t live;       // 1 while the bridge reads the game's list (0: not found yet, or no game)
+		std::uint32_t done;       // the serial of the last request the game has answered
+		std::uint8_t  pad[0x40 - 16];
+		PouchRecord   items[kPouchMost];
+	};
+	static_assert(sizeof(PouchTable) == 0x40 + 128 * kPouchMost);
+
+	// Requests to change the list (MC produces, BOTW consumes), at kOffPouch + kOffPouchRequests: head (u64, MC) at +0,
+	// tail (u64, BOTW) at +0x40, entries from +0x80. The game's own functions do them, so its rules hold (a full
+	// pouch refuses; an equipped item is not taken).
+	inline constexpr std::uint64_t kOffPouchRequests = 0xE000;
+	inline constexpr std::uint32_t kPouchRequestEntries = 64;  // power of two
+
+	enum PouchKind : std::uint32_t
+	{
+		kPouchAdd = 1,     // value: how many, or a weapon's life * 100
+		kPouchRemove = 2,  // value: how many
+	};
+
+	struct PouchRequest
+	{
+		std::uint32_t kind;    // PouchKind
+		std::int32_t  value;
+		std::uint32_t serial;  // PouchTable.done becomes this once the game has answered
+		std::uint32_t pad;
+		char          name[64];
+	};
+	static_assert(sizeof(PouchRequest) == 80);
+	static_assert(sizeof(PouchTable) <= kOffPouchRequests);
+	static_assert(kOffPouchRequests + 0x80 + sizeof(PouchRequest) * kPouchRequestEntries <= kPouchBytes);
 
 	// ---- render ring (MC -> BOTW) -----------------------------------------------------------
 	// Byte ring like the collision ring. Minecraft ships its own block meshes (built by Minecraft's

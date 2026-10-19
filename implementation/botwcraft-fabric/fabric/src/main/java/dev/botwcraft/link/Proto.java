@@ -8,7 +8,7 @@ public final class Proto {
 	}
 
 	public static final int MAGIC = 0x43594B53;
-	public static final int VERSION = 22;
+	public static final int VERSION = 23;
 	// A second client on the same PC (multiplayer testing) talks to its own stand-in BOTW:
 	// -Dbotwcraft.link=Local\BotwCraft_guest (see tools/fake_guest.py).
 	public static final String MAPPING_NAME = System.getProperty("botwcraft.link", "Local\\BotwCraft_v1");
@@ -35,7 +35,21 @@ public final class Proto {
 	public static final long OFF_WORLD_ENTITIES = 0x1C000;
 	public static final long OFF_RENDER_RING = OFF_OVERLAY_PIXELS + OVERLAY_SLOT_BYTES * OVERLAY_SLOTS;
 	public static final long RENDER_RING_BYTES = 64L << 20;
-	public static final long MAPPING_BYTES = OFF_RENDER_RING + RENDER_RING_BYTES;
+	public static final long OFF_POUCH = OFF_RENDER_RING + RENDER_RING_BYTES; // BOTW bridge (version 23): Link's inventory
+	public static final long POUCH_BYTES = 0x10000;
+	public static final long MAPPING_BYTES = OFF_POUCH + POUCH_BYTES;
+
+	// Link's inventory (relative to OFF_POUCH): PouchTable, then the request ring at POUCH_REQUESTS
+	public static final int POUCH_MOST = 420;
+	public static final long PT_SEQ = 0x00, PT_COUNT = 0x04, PT_LIVE = 0x08, PT_DONE = 0x0C, PT_RECORDS = 0x40;
+	public static final long POUCH_RECORD_BYTES = 128, PR_TYPE = 0, PR_VALUE = 4, PR_FLAGS = 8, PR_NAME = 64;
+	public static final int POUCH_EQUIPPED = 1;
+	// The game's item kinds (PouchType)
+	public static final int POUCH_SWORD = 0, POUCH_BOW = 1, POUCH_ARROW = 2, POUCH_SHIELD = 3, POUCH_HEAD = 4, POUCH_UPPER = 5,
+		POUCH_LOWER = 6, POUCH_MATERIAL = 7, POUCH_FOOD = 8, POUCH_KEY = 9;
+	public static final long POUCH_REQUESTS = 0xE000, PQ_HEAD = 0x00, PQ_TAIL = 0x40, PQ_DATA = 0x80, POUCH_REQUEST_BYTES = 80;
+	public static final int POUCH_REQUEST_ENTRIES = 64;
+	public static final int POUCH_ADD = 1, POUCH_REMOVE = 2;
 
 	// Input types added in v5
 	public static final int IN_HURT = 7;

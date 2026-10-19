@@ -58,7 +58,7 @@ namespace spawn {
 constexpr uint32_t kPouchMgr=0x10469978,kItemGet=0x02EB53E4,kRemoveItem=0x02EB6258;
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;};
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;};
 static std::mutex mutex;static std::deque<Request> queue;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
@@ -135,7 +135,7 @@ static void next(CPU* c){
     }
     if(current.pouch){   // 1 itemGet, 2 removeItem
         uint32_t mgr=0;
-        if(!actors::word(kPouchMgr,mgr)||mgr<0x10000000){event("{\"event\":\"pouch_change\",\"state\":\"refused\",\"name\":\"%s\",\"manager\":%u}",current.name,mgr);return;}
+        if(!actors::word(kPouchMgr,mgr)||mgr<0x10000000){pouch::done(current.pouchSerial);event("{\"event\":\"pouch_change\",\"state\":\"refused\",\"name\":\"%s\",\"manager\":%u}",current.name,mgr);return;}
         auto p=base+pack;memset(p,0,0x10+kNameBytes);put(p,pack+0x10);put(p+4,kStringTable);memcpy(p+0x10,current.name,strnlen(current.name,kNameBytes-1));
         c->gpr[3]=mgr;c->gpr[4]=pack;c->gpr[5]=uint32_t(current.pouchValue);c->gpr[6]=0;c->gpr[12]=current.pouch==1?6:7;++thisUpdate;return;
     }
@@ -200,12 +200,19 @@ static void result(CPU* c){
     if(current.wall>0&&!current.gone)return;   // walls.h tells of them itself, in sums
     if(current.gone){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"proc\":%u,\"id\":%u}",yes?"delete-asked":"delete-declined",current.gone,current.goneId);return;}
     if(current.remove>=0){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"slot\":%d}",yes?"delete-asked":"delete-declined",current.remove);return;}
-    if(current.pouch){event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
+    if(current.pouch){pouch::done(current.pouchSerial);event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
     if(current.weaponLife>0){event("{\"event\":\"actor_spawn\",\"state\":\"weapon-asked\",\"name\":\"%s\",\"life\":%d,\"r3\":%u}",current.name,current.weaponLife,c->gpr[3]);return;}
     accepted+=yes;
     event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"name\":\"%s\",\"at\":[%.6g,%.6g,%.6g],\"scale\":[%.6g,%.6g,%.6g],\"scaled\":%d,\"as_the_map\":%d,\"pack\":%d,\"extras\":%d,\"first_key\":\"%s\",\"first_text\":\"%s\",\"asked\":%u,\"accepted\":%u}",
         yes?"accepted":"declined",current.name,current.at[0],current.at[1],current.at[2],current.scale[0],current.scale[1],current.scale[2],int(current.scaled),int(current.map),int(current.pack),current.extras,current.extras?current.key[0]:"",current.extras?current.text[0]:"",asked,accepted);
+}
+// pouch.h: Minecraft's request, as pouch-add and pouch-remove (a count of n removals is n requests; the last
+// carries the serial, so the table says done once all are).
+static void pouchAsk(const char* name,int kind,int value,uint32_t serial){
+    Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);
+    if(kind==1){r.pouch=1;r.pouchValue=std::min(value,100000);r.pouchSerial=serial;ask(r);return;}
+    int n=std::min(value,999);r.pouch=2;for(int k=0;k<n;k++){r.pouchSerial=k==n-1?serial:0;ask(r);}
 }
 static void poll(){
     static uint64_t checked=0;auto now=GetTickCount64();if(now-checked<250)return;checked=now;

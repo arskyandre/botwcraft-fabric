@@ -9,7 +9,10 @@
 // Found by a search of the memory on a thread of its own: a FixedSafeString<64> whose place is its own text, with a
 // type 0..9 before it, whose nodes go round back to it through items and exactly one node that is not an item (the
 // list's head, in the inventory's manager). Then read from the head every half second. Read only.
-// What is read goes to lab/pouch.json (when it changes) and a `pouch` event (how many, a hash).
+// What is read goes to lab/pouch.json (when it changes) and a `pouch` event (how many, a hash), and to Minecraft:
+// the protocol's PouchTable (version 23). Minecraft's requests (PouchRequest: add, remove) are done by the game's own
+// functions (spawn.h, pouch-add and pouch-remove); the table's `done` says which request the game has answered.
+namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);}
 namespace pouch {
 constexpr uint32_t kStringWord=0x1021B524,kMost=420;
 struct Item{int type,value;bool equipped;char name[65];};
@@ -20,6 +23,32 @@ static bool item(uint32_t at,Item& out){
     int type=int(nativeDamage::be(w+8));if(type<0||type>9)return false;
     out.type=type;out.value=int(nativeDamage::be(w+0x10));out.equipped=w[0x14]!=0;
     memcpy(out.name,w+0x24,64);out.name[64]=0;return true;
+}
+static std::atomic<uint32_t> doneSerial{0};
+static void done(uint32_t serial){if(serial)doneSerial.store(serial);}
+// The list to Minecraft (seqlock), or that there is none (live 0).
+static void publish(const std::vector<Item>& items,bool ok){
+    if(!live::base)return;
+    auto table=live::at<botwcraft::proto::PouchTable>(botwcraft::proto::kOffPouch);auto seq=live::atom(table->seq);auto value=seq.load(std::memory_order_relaxed);
+    seq.store(value+1,std::memory_order_relaxed);std::atomic_thread_fence(std::memory_order_release);
+    uint32_t count=ok?uint32_t(std::min<size_t>(items.size(),botwcraft::proto::kPouchMost)):0;
+    for(uint32_t k=0;k<count;k++){auto& r=table->items[k];r={};r.type=items[k].type;r.value=items[k].value;r.flags=items[k].equipped?botwcraft::proto::kPouchEquipped:0;memcpy(r.name,items[k].name,64);r.name[63]=0;}
+    table->count=count;table->live=ok?1:0;table->done=doneSerial.load();
+    std::atomic_thread_fence(std::memory_order_release);seq.store(value+2,std::memory_order_release);
+}
+// Minecraft's requests: each to the game's own functions.
+static void requests(){
+    if(!live::base)return;
+    auto ring=live::base+botwcraft::proto::kOffPouch+botwcraft::proto::kOffPouchRequests;auto& h=*reinterpret_cast<uint64_t*>(ring);auto& t=*reinterpret_cast<uint64_t*>(ring+0x40);
+    auto headAt=live::atom(h).load(std::memory_order_acquire),tail=live::atom(t).load(std::memory_order_relaxed);
+    if(headAt<tail||headAt-tail>botwcraft::proto::kPouchRequestEntries){live::atom(t).store(headAt,std::memory_order_release);event("{\"event\":\"pouch_change\",\"state\":\"ring-reset\"}");return;}
+    while(tail<headAt){
+        botwcraft::proto::PouchRequest r;memcpy(&r,ring+0x80+(tail&(botwcraft::proto::kPouchRequestEntries-1))*sizeof(r),sizeof(r));r.name[63]=0;
+        bool plain=r.name[0]!=0;for(const char* c=r.name;*c;c++)plain&=*c>0x20&&*c<0x7F&&*c!='"'&&*c!=92;
+        if(plain&&(r.kind==botwcraft::proto::kPouchAdd||r.kind==botwcraft::proto::kPouchRemove)&&r.value>0)spawn::pouchAsk(r.name,int(r.kind),r.value,r.serial);
+        else{event("{\"event\":\"pouch_change\",\"state\":\"request-refused\",\"kind\":%u,\"value\":%d,\"serial\":%u}",r.kind,r.value,r.serial);done(r.serial);}
+        live::atom(t).store(++tail,std::memory_order_release);
+    }
 }
 static uint32_t next(uint32_t node){uint8_t w[4];return nativeDamage::read(node,w,4)?nativeDamage::be(w):0;}
 // From an item: round the list; the one node that is not an item is the head.
@@ -47,8 +76,9 @@ static DWORD WINAPI locate(void*){
     head=result;scanning=false;return 0;
 }
 static void poll(){
-    static uint64_t checked=0,nextScan=0;static uint32_t told=~0u;
-    auto now=GetTickCount64();if(now-checked<500)return;checked=now;
+    static uint64_t checked=0,nextScan=0;static uint32_t told=~0u,toldDone=0;static uint8_t* toldTo=nullptr;
+    auto now=GetTickCount64();if(now-checked<100)return;checked=now;
+    requests();
     uint32_t h=head.load();std::vector<Item> items;bool ok=h!=0;
     if(ok){
         uint32_t at=h;Item it;
@@ -61,12 +91,14 @@ static void poll(){
         if(items.size()>kMost)ok=false;
     }
     if(!ok){
+        if(h||toldTo!=live::base){publish(items,false);toldTo=live::base;told=~0u;}
         if(h)head=0;
         if(!scanning.load()&&now>=nextScan&&body::identityActor.load()){scanning=true;nextScan=now+5000;if(auto thread=CreateThread(nullptr,0,locate,nullptr,0,nullptr))CloseHandle(thread);else scanning=false;}
         return;
     }
     uint32_t hash=2166136261u;
     for(auto& it:items){for(const char* c=it.name;*c;c++)hash=(hash^uint8_t(*c))*16777619u;hash=(hash^uint32_t(it.value))*16777619u;hash=(hash^uint32_t(it.type*2+it.equipped))*16777619u;}
+    if(hash!=told||toldTo!=live::base||toldDone!=doneSerial.load()){toldTo=live::base;toldDone=doneSerial.load();publish(items,true);}
     if(hash==told)return;told=hash;
     if(FILE* f=fopen((directory+"/pouch.json").c_str(),"w")){
         fprintf(f,"{\"head\":%u,\"items\":[",h);

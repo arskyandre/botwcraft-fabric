@@ -91,6 +91,8 @@ parts:
 | `WorldEntities` | Minecraft → game | Minecraft's entities |
 | render ring | Minecraft → game | Minecraft's geometry: sections of blocks, the atlas, the player's model |
 | overlay slots | Minecraft → game | the pixels of Minecraft's HUD |
+| `PouchTable` | game → Minecraft | Link's inventory, the game's own list |
+| pouch requests | Minecraft → game | add or take an item; the game's own functions do it |
 
 Single values are guarded by a sequence number (a writer never blocks a reader); streams are single-writer rings.
 No side ever waits on a lock of the other.

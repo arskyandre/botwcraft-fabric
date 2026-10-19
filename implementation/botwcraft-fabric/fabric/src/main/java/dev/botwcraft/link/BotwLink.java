@@ -482,6 +482,81 @@ public final class BotwLink {
 		return new String(bytes, 0, n, StandardCharsets.UTF_8);
 	}
 
+	// ---- Link's inventory (BOTW bridge, version 23) ------------------------------------------
+
+	/** One entry of the game's own list of what Link carries: its kind (POUCH_*), count or life * 100, its actor name. */
+	public record PouchItem(int type, int value, boolean equipped, String name) {
+	}
+
+	/** The list as last read: whether the bridge reads the game's list, and the serial of the last request the game answered. */
+	public record Pouch(boolean live, int done, java.util.List<PouchItem> items) {
+	}
+
+	/** Seqlock read of Link's inventory; null when there is no link or the read was torn. */
+	public static Pouch readPouch() {
+		MemorySegment s = shm;
+		if (s == null) {
+			return null;
+		}
+		long b = OFF_POUCH;
+		for (int attempt = 0; attempt < 16; attempt++) {
+			int seq1 = (int) INT.getAcquire(s, b + PT_SEQ);
+			if ((seq1 & 1) != 0) {
+				Thread.onSpinWait();
+				continue;
+			}
+			int count = Math.min(Math.max(s.get(JAVA_INT, b + PT_COUNT), 0), POUCH_MOST);
+			boolean live = s.get(JAVA_INT, b + PT_LIVE) != 0;
+			int done = s.get(JAVA_INT, b + PT_DONE);
+			java.util.List<PouchItem> items = new java.util.ArrayList<>(count);
+			for (int i = 0; i < count; i++) {
+				long r = b + PT_RECORDS + i * POUCH_RECORD_BYTES;
+				items.add(new PouchItem(s.get(JAVA_INT, r + PR_TYPE), s.get(JAVA_INT, r + PR_VALUE),
+					(s.get(JAVA_INT, r + PR_FLAGS) & POUCH_EQUIPPED) != 0, readName(s, r + PR_NAME, 64)));
+			}
+			VarHandle.loadLoadFence();
+			if ((int) INT.getAcquire(s, b + PT_SEQ) == seq1) {
+				return new Pouch(live, done, items);
+			}
+		}
+		return null;
+	}
+
+	private static int pouchSerial = 0;
+
+	/**
+	 * Asks the game to add (POUCH_ADD: value = how many, or a weapon's life * 100) or take away (POUCH_REMOVE: how many)
+	 * an item by its actor name. Returns the request's serial (Pouch.done reaches it once the game has answered), or 0
+	 * when it could not be sent.
+	 */
+	public static synchronized int pushPouchRequest(int kind, int value, String name) {
+		MemorySegment s = shm;
+		byte[] bytes = name.getBytes(StandardCharsets.US_ASCII);
+		if (s == null || bytes.length == 0 || bytes.length > 63 || value <= 0) {
+			return 0;
+		}
+		long base = OFF_POUCH + POUCH_REQUESTS;
+		long head = s.get(JAVA_LONG, base + PQ_HEAD);
+		long tail = (long) LONG.getAcquire(s, base + PQ_TAIL);
+		if (head - tail >= POUCH_REQUEST_ENTRIES) {
+			return 0;
+		}
+		if (pouchSerial == 0) {
+			pouchSerial = s.get(JAVA_INT, OFF_POUCH + PT_DONE); // after a restart of Minecraft: past what the bridge last answered
+		}
+		int serial = ++pouchSerial == 0 ? ++pouchSerial : pouchSerial;
+		long e = base + PQ_DATA + (head & (POUCH_REQUEST_ENTRIES - 1)) * POUCH_REQUEST_BYTES;
+		s.set(JAVA_INT, e, kind);
+		s.set(JAVA_INT, e + 4, value);
+		s.set(JAVA_INT, e + 8, serial);
+		s.set(JAVA_INT, e + 12, 0);
+		for (int i = 0; i < 64; i++) {
+			s.set(JAVA_BYTE, e + 16 + i, i < bytes.length ? bytes[i] : 0);
+		}
+		LONG.setRelease(s, base + PQ_HEAD, head + 1);
+		return serial;
+	}
+
 	// ---- event ring (produce) --------------------------------------------------------------
 
 	/** Queues an event for BOTW. Safe from any thread. Drops the event if BOTW is a full ring behind. */

@@ -31,6 +31,9 @@ public final class BotwCraftClient implements ClientModInitializer {
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(BotwClient::clientTick);
 		ClientTickEvents.END_CLIENT_TICK.register(BotwSwing::tick);
+		// BOTW bridge: Link's inventory, read from the game (BotwPouch), and /pouch for tests.
+		BotwPouch.register();
+		ClientTickEvents.END_CLIENT_TICK.register(BotwPouch::tick);
 		// BOTW bridge: the other game's stamina, over the food where Minecraft's air bubbles are.
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementAfter(
 			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.AIR_BAR,
