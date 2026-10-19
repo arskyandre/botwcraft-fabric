@@ -207,6 +207,11 @@ public final class BotwCombat {
 			default -> sources.generic();
 		};
 		float damage = botwDamage / BOTW_TO_MC_DAMAGE;
+		if (dev.botwcraft.item.BotwGear.guarding(player)) {
+			// Report 88, step 13: Link guarded with the game's shield, and the game still let this hit through (from
+			// behind, too strong, a guard break): Minecraft's shield does not take it away again.
+			player.stopUsingItem();
+		}
 		float healthBefore = player.getHealth();
 		boolean blocking = player.isBlocking();
 		boolean hurt = player.hurtServer(level, source, damage);

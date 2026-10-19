@@ -1721,6 +1721,8 @@ cmpwi r12, 10
 beq ActorSpawnTakeArmor
 cmpwi r12, 11
 beq ActorSpawnCook
+cmpwi r12, 12
+beq ActorSpawnGear
 bl 0x037B5E8C
 b ActorSpawnAnswer
 ActorSpawnWeapon:
@@ -1758,6 +1760,9 @@ b ActorSpawnAnswer
 ; r3 a cook action's fields (spawn.h): the game cooks and gives the dish.
 ActorSpawnCook:
 bl 0x0239FBDC
+b ActorSpawnAnswer
+ActorSpawnGear:
+bl 0x02A15BF4
 b ActorSpawnAnswer
 ActorSpawnDelete:
 bl 0x0378A374

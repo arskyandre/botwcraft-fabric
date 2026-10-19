@@ -46,6 +46,14 @@ public final class BotwItemInfo {
 			return armorType() != 0;
 		}
 
+		public boolean bow() {
+			return kind.equals("WeaponBow") && life > 0;
+		}
+
+		public boolean shield() {
+			return kind.equals("WeaponShield") && life > 0;
+		}
+
 		/** BOTW's rule for the off hand: no shield with these. */
 		public boolean twoHanded() {
 			return kind.equals("WeaponLargeSword") || kind.equals("WeaponBow");

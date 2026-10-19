@@ -66,6 +66,11 @@ constexpr uint32_t kCreateArmor=0x02A15E44,kDefaultArmor=0x02A164C4,kPouchMgrNam
 // read each update at 02D5DE14, all flags cleared at 02D62298) asks it to (02D6F224 takes every slot). So, once the
 // slot is ready, the pack sets that flag the game's way (r12 = 10, r3 the player).
 constexpr uint32_t kSlotStates=0x98,kSlotBytes=0x5C;
+// A take of a bow or a shield: whichever of the weapon slots (0 to 2) is ready.
+constexpr int kTakeAnyWeapon=100;
+// Report 88, step 9: CreatePlayerEquipActorMgr::requestCreateWeapon (02A15BF4, named by the game's string; r3 the manager,
+// r4 the name as a string object, r5 the value (its life), r6 a modifier or 0, r7 who asks), as 02415934 and 02DC81A4 call it.
+constexpr uint32_t kCreateWeapon=0x02A15BF4;
 // Report 88, step 11: the game's own event action that cooks five things and gives the dish (0239FBDC: r3 the action,
 // whose +0x10 is the place of how many dishes and +0x14, +0x1C, +0x24, +0x2C, +0x34 the five names as string objects,
 // an empty one for none; it calls CookingMgr::cookWithItems, 02DBABE8, and the pouch's cookItemGet, 02EB5AB8). The
@@ -95,7 +100,7 @@ constexpr EffectCalls kEffects[]{
 };
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;int cookCount;char cook[kCookNames][kCookNameBytes];uint64_t after;};
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;int cookCount;char cook[kCookNames][kCookNameBytes];uint64_t after;bool gear;int gearValue;};
 static std::mutex mutex;static std::deque<Request> queue;struct Hud{uint32_t level,time,value;float updates;int id;};static std::deque<Hud> huds;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
@@ -195,13 +200,24 @@ static void next(CPU* c){
         c->gpr[3]=pack;c->gpr[12]=11;++thisUpdate;return;
     }
     if(current.takeSlot){   // the armour asked for: worn once the manager has it ready
-        uint32_t equip=0,state=0,player=body::identityActor.load();
-        bool ready=player&&actors::word(kEquipCreator,equip)&&equip>=0x10000000&&actors::word(equip+kSlotStates+uint32_t(current.takeSlot)*kSlotBytes,state)&&state==2;
+        uint32_t equip=0,state=0,player=body::identityActor.load();bool ready=false;
+        if(player&&actors::word(kEquipCreator,equip)&&equip>=0x10000000){
+            if(current.takeSlot>=kTakeAnyWeapon){   // a bow or a shield (gear): whichever weapon slot the game made it in
+                uint32_t s[3]{};for(uint32_t k=0;k<3;k++){actors::word(equip+kSlotStates+k*kSlotBytes,s[k]);if(s[k]==2){ready=true;state=k;}}
+                if(ready)event("{\"event\":\"actor_spawn\",\"state\":\"gear-ready\",\"name\":\"%s\",\"slots\":[%u,%u,%u]}",current.name,s[0],s[1],s[2]);
+            }else ready=actors::word(equip+kSlotStates+uint32_t(current.takeSlot)*kSlotBytes,state)&&state==2;
+        }
         if(!ready){
             if(GetTickCount64()-current.since<5000){std::lock_guard lock(mutex);queue.push_back(current);++waiting;thisUpdate=kEachUpdate;return;}
             event("{\"event\":\"actor_spawn\",\"state\":\"armor-not-ready\",\"name\":\"%s\",\"slot\":%d,\"slot_state\":%u}",current.name,current.takeSlot,state);return;
         }
         c->gpr[3]=player;c->gpr[12]=10;++thisUpdate;return;
+    }
+    if(current.gear){   // requestCreateWeapon(manager, name, value, no modifier, who asks): the game picks the slot by the kind
+        uint32_t equip=0;if(!actors::word(kEquipCreator,equip)||equip<0x10000000){event("{\"event\":\"actor_spawn\",\"state\":\"refused\",\"name\":\"%s\",\"equip_creator\":%u}",current.name,equip);return;}
+        auto p=base+pack;memset(p,0,0x20+kNameBytes);put(p,pack+0x20);put(p+4,kStringTable);put(p+0x10,kPouchMgrName);put(p+0x14,kStringTable);
+        memcpy(p+0x20,current.name,strnlen(current.name,kNameBytes-1));
+        c->gpr[3]=equip;c->gpr[4]=pack;c->gpr[5]=uint32_t(current.gearValue);c->gpr[6]=0;c->gpr[7]=pack+0x10;c->gpr[12]=12;++thisUpdate;return;
     }
     if(current.armorSlot){
         uint32_t equip=0;if(!actors::word(kEquipCreator,equip)||equip<0x10000000){event("{\"event\":\"actor_spawn\",\"state\":\"refused\",\"name\":\"%s\",\"equip_creator\":%u}",current.name,equip);return;}
@@ -268,6 +284,9 @@ static void result(CPU* c){
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
     if(current.cookCount){event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"first\":\"%s\",\"things\":%d}",yes?"cooked":"not-cooked",current.cook[0],current.cookCount);pouch::done(current.pouchSerial);return;}
     if(current.takeSlot){event("{\"event\":\"actor_spawn\",\"state\":\"armor-to-be-worn\",\"name\":\"%s\",\"slot\":%d}",current.name,current.takeSlot);return;}
+    if(current.gear){
+        event("{\"event\":\"actor_spawn\",\"state\":\"gear-asked\",\"name\":\"%s\",\"value\":%d,\"r3\":%u}",current.name,current.gearValue,c->gpr[3]);
+        Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=kTakeAnyWeapon;take.since=GetTickCount64();ask(take);return;}
     if(current.armorSlot){
         event("{\"event\":\"actor_spawn\",\"state\":\"armor-asked\",\"name\":\"%s\",\"slot\":%d,\"value\":%d,\"r3\":%u}",current.name,current.armorSlot,current.armorValue,c->gpr[3]);
         Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=current.armorSlot;take.since=GetTickCount64();ask(take);return;}
@@ -277,6 +296,8 @@ static void result(CPU* c){
         yes?"accepted":"declined",current.name,current.at[0],current.at[1],current.at[2],current.scale[0],current.scale[1],current.scale[2],int(current.scaled),int(current.map),int(current.pack),current.extras,current.extras?current.key[0]:"",current.extras?current.text[0]:"",asked,accepted);
 }
 // pouch.h: the armour Steve wears put on Link (slot 3 head, 4 upper, 5 lower; name "" the game's default), as `armor`.
+// pouch.h (report 88, step 9): the bow or shield Steve holds made by the game for Link and taken, as armour is.
+static void gearAsk(const char* name,int value){Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);r.gear=true;r.gearValue=value;ask(r);}
 static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-1;strncpy(r.name,name,kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);}
 // swing.h (report 88, step 12): an arrow of the game's landed on its world or on one of its creatures (`at` the game's
 // place). The game's arrow actors do nothing when made alone (route-444/445), so the actors its rods make where they
@@ -354,6 +375,7 @@ static void poll(){
             if(!(in>>value))value=0;
             if(which!="-")strncpy(r.name,which.c_str(),kNameBytes-1);r.armorSlot=slot;r.armorValue=value;ask(r);continue;
         }
+        if(name=="gear"){std::string which;int value=0;if(in>>which>>value&&which.size()<kNameBytes)gearAsk(which.c_str(),value);continue;}   // gear NAME VALUE: the game makes it for Link (tests)
         if(name=="rename"){   // rename OLD NEW: the pouch item OLD (the equipped one first) gets the name NEW, as a Great Fairy's upgrade does (tests)
             std::string from,to;if(in>>from>>to&&to.size()<64){uint32_t at=pouch::find(from.c_str(),0);char text[64]{};memcpy(text,to.c_str(),to.size());
                 bool ok=at&&pouch::poke(at+0x24,text,sizeof(text));event("{\"event\":\"pouch_change\",\"state\":\"renamed\",\"from\":\"%s\",\"to\":\"%s\",\"ok\":%d}",from.c_str(),to.c_str(),int(ok));}

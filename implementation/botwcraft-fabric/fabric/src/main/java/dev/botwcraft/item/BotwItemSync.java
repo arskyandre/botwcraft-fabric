@@ -290,7 +290,9 @@ public final class BotwItemSync {
 			stacks.add(player.containerMenu.getCarried());
 		}
 		BotwItemInfo.Info info = BotwItemInfo.of(name);
-		ItemStack hand = info != null && info.armor() ? player.getItemBySlot(BotwArmor.slotOf(info.armorType())) : player.getMainHandItem();
+		net.minecraft.world.InteractionHand gear = info != null && (info.bow() || info.shield()) ? BotwGear.handOf(player, info.bow() ? 0 : 1) : null;
+		ItemStack hand = info != null && info.armor() ? player.getItemBySlot(BotwArmor.slotOf(info.armorType()))
+			: gear != null ? player.getItemInHand(gear) : player.getMainHandItem();
 		if (stacks.remove(hand)) {
 			BotwLink.PouchItem equipped = items.stream().filter(BotwLink.PouchItem::equipped).findFirst().orElse(null);
 			if (equipped != null) {

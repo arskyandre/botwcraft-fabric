@@ -12,7 +12,7 @@
 // What is read goes to lab/pouch.json (when it changes) and a `pouch` event (how many, a hash), and to Minecraft:
 // the protocol's PouchTable (version 23). Minecraft's requests (PouchRequest: add, remove) are done by the game's own
 // functions (spawn.h, pouch-add and pouch-remove); the table's `done` says which request the game has answered.
-namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);static void armorAsk(const char* name,int slot,int value);static void cookAsk(const std::vector<std::string>& things,uint32_t serial);static void effectAsk(int id,int level,int seconds,uint32_t serial);}
+namespace spawn {static void pouchAsk(const char* name,int kind,int value,uint32_t serial);static void armorAsk(const char* name,int slot,int value);static void gearAsk(const char* name,int value);static void cookAsk(const std::vector<std::string>& things,uint32_t serial);static void effectAsk(int id,int level,int seconds,uint32_t serial);}
 namespace swing {static void hold(const char* name,int value);}
 namespace pouch {
 constexpr uint32_t kStringWord=0x1021B524,kMost=420;
@@ -83,6 +83,31 @@ static bool wear(const char* name,int type){
     if(worn)spawn::armorAsk("",type-1,0);
     return true;
 }
+// Report 88, step 13: the bow or shield Steve holds is Link's (kPouchGear): equipped in the list with Minecraft's durability,
+// and made on Link by the game (spawn.h, gear) when it is another one or Minecraft wore it (the game's own wear comes back
+// through the list). Empty name: none of that type (value 1 bow, 3 shield) in the list; Link keeps the last one's model.
+static char geared[2][64];static int gearedValue[2];
+static bool gear(const char* name,int value){
+    if(!name[0]){
+        int type=value;if(type!=1&&type!=3)return false;
+        uint32_t h=head.load(),node=h;Item it;if(!h)return false;
+        for(unsigned k=0;k<=kMost;k++){
+            node=next(node);if(!node||node==h)break;
+            if(!item(node,it))return false;
+            if(it.type!=type||!it.equipped)continue;
+            uint8_t none=0;if(!poke(node+0x14,&none,1))return false;
+        }
+        geared[type==1?0:1][0]=0;return true;
+    }
+    uint32_t at=find(name,value);Item it;
+    if(!at||!item(at,it)||(it.type!=1&&it.type!=3)){event("{\"event\":\"pouch_change\",\"state\":\"gear-refused\",\"name\":\"%s\",\"found\":%u}",name,at);return false;}
+    int k=it.type==1?0:1;
+    bool fresh=!it.equipped||strncmp(geared[k],name,64)||gearedValue[k]!=value;
+    if(value>0&&it.value!=value&&!setValue(at,name,value))return false;
+    if(!equip(at))return false;
+    if(fresh){spawn::gearAsk(name,value>0?value:it.value);strncpy(geared[k],name,63);geared[k][63]=0;gearedValue[k]=value;}
+    return true;
+}
 static int valueOf(uint32_t at,const char* name){Item it;return item(at,it)&&!strncmp(it.name,name,64)?it.value:-1;}
 static std::atomic<uint32_t> doneSerial{0};
 // Report 88, step 11: the things named for the pot so far (kPouchCookThing), cooked by kPouchCook.
@@ -110,6 +135,7 @@ static void requests(){
         bool plain=r.name[0]!=0;for(const char* c=r.name;*c;c++)plain&=*c>0x20&&*c<0x7F&&*c!='"'&&*c!=92;
         if(r.kind==botwcraft::proto::kPouchEquip&&(plain||!r.name[0])){swing::hold(r.name,r.value);done(r.serial);}
         else if(r.kind==botwcraft::proto::kPouchWear&&(plain||!r.name[0])){wear(r.name,r.value);done(r.serial);}
+        else if(r.kind==botwcraft::proto::kPouchGear&&(plain||!r.name[0])){gear(r.name,r.value);done(r.serial);}
         else if(r.kind==botwcraft::proto::kPouchCookThing&&plain&&r.value>=0&&r.value<5){if(cooking.size()<=size_t(r.value))cooking.resize(r.value+1);cooking[r.value]=r.name;done(r.serial);}
         else if(r.kind==botwcraft::proto::kPouchEffect)spawn::effectAsk(r.value&0xFF,(r.value>>8)&0xFF,(r.value>>16)&0xFFFF,r.serial);
         else if(r.kind==botwcraft::proto::kPouchCook&&r.value>0&&r.value<=5&&cooking.size()>=size_t(r.value)){cooking.resize(r.value);spawn::cookAsk(cooking,r.serial);cooking.clear();}

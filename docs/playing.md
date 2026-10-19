@@ -34,6 +34,7 @@ hotbar, the inventory, attack and use.
 | Backspace | the game's B button |
 | Arrow keys | the game's D-pad |
 | Mouse wheel button, held | the arrow wheel: point at a kind of arrow with the mouse, let go to pick it (a short click is Minecraft's pick block) |
+| Right mouse button, with a BOTW shield | Link guards with it; raised just before a hit, it is the game's parry |
 
 While a screen or an event of the game is up, these keys also work: Q / E = L / R, Z / C = right stick left / right,
 X = X, Y = Y, Tab = Plus, M = Minus.
@@ -189,7 +190,7 @@ Put a 64x64 skin of the classic model as `lab/skin/skin.png`. `lab/skin/name.txt
 
 - Only the Great Plateau was played from start to end. Elsewhere, expect things nobody has seen yet.
 - Minecraft's blocks do not go with the game's saves yet (what the player carries does, see "Your saves").
-- BOTW's bows and shields are still used through the game's own menu (F7); weapons, armour, food and cooking work from Minecraft's inventory and the BOTW Pouch screen.
+- Arrows are still Minecraft's arrows on the game's world: they do not cut ropes, catch fire in the air or push the game's objects yet.
 - Climbing is a first version: no jump up a wall, rain does not make walls slippery, swimming costs
   no stamina, and some single objects in shrines can be climbed although Link could not (the bridge does not
   know their material yet).

@@ -35,7 +35,7 @@ def make():
             found.setdefault(file.stem, file)
     if not found:
         return 0
-    cases = []
+    cases, bows = [], []
     for name in sorted(found):
         data = yaz0(found[name].read_bytes())
         width, height, pixels = gx2.decode(data[data.find(b'FTEX'):])
@@ -48,15 +48,40 @@ def make():
         model.parent.mkdir(parents=True, exist_ok=True)
         held = name.startswith(('Weapon_Sword', 'Weapon_Lsword', 'Weapon_Spear'))   # in the hand as Minecraft's swords
         model.write_text(json.dumps({'parent': 'minecraft:item/handheld' if held else 'minecraft:item/generated', 'textures': {'layer0': f'botwcraft:item/botw/{key}'}}))
-        cases.append({'when': name, 'model': {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{key}'}})
+        icon = {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{key}'}
+        if name.startswith('Weapon_Shield'):
+            icon = in_gui(icon, SHIELD)   # report 88, step 13: raised as Minecraft's shield
+        if name.startswith('Weapon_Bow'):
+            bows.append({'when': name, 'model': in_gui(icon, BOW)})
+        cases.append({'when': name, 'model': icon})
     cases += shared_icons(found)
-    definition = {'model': {'type': 'minecraft:select', 'property': 'minecraft:component', 'component': 'botwcraft:botw_name',
-                            'cases': cases, 'fallback': {'type': 'minecraft:model', 'model': 'botwcraft:item/botw_item'}}}
-    target = PACK / 'assets/botwcraft/items/botw_item.json'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(definition))
+    for item, these, fallback in (('botw_item', cases, {'type': 'minecraft:model', 'model': 'botwcraft:item/botw_item'}), ('botw_bow', bows, BOW)):
+        definition = {'model': {'type': 'minecraft:select', 'property': 'minecraft:component', 'component': 'botwcraft:botw_name',
+                                'cases': these, 'fallback': fallback}}
+        target = PACK / f'assets/botwcraft/items/{item}.json'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(definition))
     (PACK / 'pack.mcmeta').write_text(json.dumps({'pack': {'description': "The game's item icons, from your copy of the game", 'min_format': FORMAT, 'max_format': FORMAT}}))
     return len(cases)
+
+
+# Report 88, step 13: the game's bows and shields are drawn as Minecraft's in the hand and in the world (its bow drawn
+# back as it pulls, its shield raised), with the game's icon in the inventory.
+BOW = {'type': 'minecraft:condition', 'property': 'minecraft:using_item',
+       'on_false': {'type': 'minecraft:model', 'model': 'minecraft:item/bow'},
+       'on_true': {'type': 'minecraft:range_dispatch', 'property': 'minecraft:use_duration', 'scale': 0.05,
+                   'entries': [{'threshold': 0.65, 'model': {'type': 'minecraft:model', 'model': 'minecraft:item/bow_pulling_1'}},
+                               {'threshold': 0.9, 'model': {'type': 'minecraft:model', 'model': 'minecraft:item/bow_pulling_2'}}],
+                   'fallback': {'type': 'minecraft:model', 'model': 'minecraft:item/bow_pulling_0'}}}
+SHIELD = {'type': 'minecraft:condition', 'property': 'minecraft:using_item',
+          'on_false': {'type': 'minecraft:special', 'base': 'minecraft:item/shield', 'model': {'type': 'minecraft:shield'}},
+          'on_true': {'type': 'minecraft:special', 'base': 'minecraft:item/shield_blocking', 'model': {'type': 'minecraft:shield'}},
+          'transformation': {'left_rotation': [0, 0, 0, 1], 'right_rotation': [0, 0, 0, 1], 'scale': [1, -1, -1], 'translation': [0, 0, 0]}}
+
+
+def in_gui(icon, held):
+    """The icon in the inventory (and in an item frame), the Minecraft model anywhere else."""
+    return {'type': 'minecraft:select', 'property': 'minecraft:display_context', 'cases': [{'when': ['gui', 'fixed'], 'model': icon}], 'fallback': held}
 
 
 def shared_icons(found):
@@ -66,7 +91,7 @@ def shared_icons(found):
     import item_info
     cases = []
     for actor, numbers in sorted(item_info.read().items()):
-        icon = numbers.get('icon')
+        icon = numbers.get('icon') if isinstance(numbers, dict) else None   # not "_format"
         if actor not in found and icon in found:
             cases.append({'when': actor, 'model': {'type': 'minecraft:model', 'model': f'botwcraft:item/botw/{icon.lower()}'}})
     return cases

@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
  * the Knight's Broadsword. Armour (weak, made stronger by the Great Fairies as in the game; the user, 2026-10-20):
  * leather, chainmail, copper and gold the Hylian set (3 a piece), iron the Soldier's (4), diamond the Soldier's with one
  * star (7), netherite the Ancient with one star (7: with none it would be 4, less than the diamond it is made from).
+ * A bow becomes the Traveler's Bow and a shield the Wooden Shield (step 13; a shield's banner is lost).
  * Tools stay Minecraft's (the user, 2026-10-20), and so do netherite swords, crossbows and boots. Without the game's numbers (no copy of the game read) nothing changes.
  */
 public final class BotwCrafted {
@@ -32,6 +33,8 @@ public final class BotwCrafted {
 		TABLE.put(Items.GOLDEN_SWORD, "Weapon_Sword_001");
 		TABLE.put(Items.IRON_SWORD, "Weapon_Sword_002");
 		TABLE.put(Items.DIAMOND_SWORD, "Weapon_Sword_003");
+		TABLE.put(Items.BOW, "Weapon_Bow_001"); // step 13: the Traveler's Bow
+		TABLE.put(Items.SHIELD, "Weapon_Shield_001"); // the Wooden Shield
 		armor("Armor_001", Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS);
 		armor("Armor_001", Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS);
 		armor("Armor_001", Items.COPPER_HELMET, Items.COPPER_CHESTPLATE, Items.COPPER_LEGGINGS);

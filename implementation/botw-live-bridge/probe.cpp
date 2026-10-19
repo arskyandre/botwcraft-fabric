@@ -502,7 +502,12 @@ static void input(CPU* c) {
         // The rune item in Minecraft's hand (runes.h): its presses, the wheel as the cross, the stick for what Magnesis holds.
         botwcraft::proto::McState mcNow{};bool mcFresh=liveMcNow(mcNow);runes::Pad rune=runes::step(mcFresh?mcNow.heldRune:0);
         walk::Out stride=walk::step(mcNow,mcFresh&&!runes::holding.load());   // the game's left stick follows Steve (walk.h)
-        uint32_t lab=labPad.load(),held=padHeld.load(),cross=held&0xF00u,keep=~0xF00u;held=(held&keep)|lab|rune.bits|stride.bits|(whistleHeld.load()&&!runes::holding.load()?0x100u:0);keep=~0u;
+        // Report 88, step 13: a shield of the game's raised in Minecraft (kMcGuard) is Link's guard (ZL held); just raised, it
+        // is a parry too (A from 60 to 160 ms after the raise): the game guards, parries and wears the shield by its own rules.
+        static uint64_t guardSince=0;uint32_t guard=0;
+        if(mcFresh&&(mcNow.flags&botwcraft::proto::kMcGuard)){uint64_t now=GetTickCount64();if(!guardSince)guardSince=now;guard=0x80u;if(now-guardSince>=60&&now-guardSince<160)guard|=0x8000u;}
+        else guardSince=0;
+        uint32_t lab=labPad.load(),held=padHeld.load(),cross=held&0xF00u,keep=~0xF00u;held=(held&keep)|lab|rune.bits|stride.bits|guard|(whistleHeld.load()&&!runes::holding.load()?0x100u:0);keep=~0u;
         uint32_t pressed=held&~padBefore,let=padBefore&~held;
         uint32_t x=cross&0x400?0x3F800000u:cross&0x800?0xBF800000u:0,y=cross&0x200?0x3F800000u:cross&0x100?0xBF800000u:0;
         uint32_t rx=held&kRightStickRight?0x3F800000u:held&kRightStickLeft?0xBF800000u:0;

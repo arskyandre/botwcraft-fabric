@@ -110,6 +110,7 @@ namespace botwcraft::proto
 		kMcFlying = 1u << 7,
 		kMcClimbing = 1u << 8,    // BOTW bridge (version 20): going up a wall of the game's: this costs its stamina
 		kMcPointer = 1u << 9,     // BOTW bridge: the arrow wheel is open: the mouse moves its pointer (cursor input), not the look
+		kMcGuard = 1u << 10,      // BOTW bridge (report 88, step 13): a shield of the game's is raised: Link guards (ZL), and parries if it was just raised
 	};
 
 	struct McState
@@ -448,6 +449,7 @@ namespace botwcraft::proto
 		kPouchCookThing = 5,  // one of up to five things to cook together: name the thing, value its place (0 to 4)
 		kPouchCook = 6,       // the game cooks the things named before (value: how many) and gives the dish; Minecraft takes the things itself
 		kPouchEffect = 7,     // a dish Steve ate: its effect on Link; value = id | level << 8 | seconds << 16 (the game's CookEffectId)
+		kPouchGear = 8,       // the bow or shield Steve holds is Link's: name, value its durability * 100; empty name: none of that type (value 1 bow, 3 shield)
 	};
 
 	struct PouchRequest

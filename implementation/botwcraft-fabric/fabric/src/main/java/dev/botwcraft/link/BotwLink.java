@@ -538,7 +538,7 @@ public final class BotwLink {
 		MemorySegment s = shm;
 		byte[] bytes = name.getBytes(StandardCharsets.US_ASCII);
 		boolean equip = kind == Proto.POUCH_EQUIP || kind == Proto.POUCH_WEAR; // "" (and 0): none of the game's held or worn
-		boolean nameless = equip || kind == Proto.POUCH_COOK || kind == Proto.POUCH_EFFECT;
+		boolean nameless = equip || kind == Proto.POUCH_GEAR || kind == Proto.POUCH_COOK || kind == Proto.POUCH_EFFECT;
 		boolean zero = equip || kind == Proto.POUCH_ADD || kind == Proto.POUCH_COOK_THING; // an undyed armour, the pot's first place
 		if (s == null || bytes.length == 0 && !nameless || bytes.length > 63 || value <= 0 && !zero || value < 0) {
 			return 0;

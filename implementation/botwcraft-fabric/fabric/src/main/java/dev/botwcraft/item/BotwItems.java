@@ -26,6 +26,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.Consumables;
 import net.minecraft.world.item.component.Weapon;
+import net.minecraft.world.item.component.BlocksAttacks;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.equipment.EquipmentAsset;
 import net.minecraft.world.item.equipment.EquipmentAssets;
@@ -54,6 +56,8 @@ public final class BotwItems {
 		Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, "botw_dish"),
 		DataComponentType.<Dish>builder().persistent(Dish.CODEC).networkSynchronized(Dish.STREAM_CODEC).build());
 	public static final Item BOTW_ITEM = register("botw_item");
+	/** Report 88, step 13: the game's bows draw and shoot as Minecraft's (BotwBowItem); which one: its botw_name too. */
+	public static final Item BOTW_BOW = registerBow("botw_bow");
 
 	/**
 	 * What the game cooked into a dish (its CookData): what it heals in quarter hearts, its effect (the game's
@@ -115,10 +119,10 @@ public final class BotwItems {
 
 	/** A stack of the other game's thing by its actor name. */
 	public static ItemStack stack(String name, int count) {
-		ItemStack stack = new ItemStack(BOTW_ITEM, count);
+		BotwItemInfo.Info info = BotwItemInfo.of(name);
+		ItemStack stack = new ItemStack(info != null && info.bow() ? BOTW_BOW : BOTW_ITEM, count);
 		stack.set(BOTW_NAME, name);
 		stack.set(DataComponents.ITEM_NAME, Component.literal(BotwNames.display(name)));
-		BotwItemInfo.Info info = BotwItemInfo.of(name);
 		if (info != null && info.food() && !info.weapon()) {
 			// the game's food can be eaten in Minecraft too: it heals the game's amount (BotwFood)
 			stack.set(DataComponents.FOOD, new FoodProperties(Math.max(1, info.heal() / 2), 0.0F, true));
@@ -149,6 +153,13 @@ public final class BotwItems {
 				.build());
 			stack.set(DataComponents.WEAPON, new Weapon(1));
 			stack.set(DataComponents.ENCHANTABLE, new Enchantable(10));
+		} else if (info.shield()) {
+			// step 13: raised as Minecraft's shield (and as Link's guard: BotwGear); a point a guard, as in the game
+			BlocksAttacks shield = Items.SHIELD.components().get(DataComponents.BLOCKS_ATTACKS);
+			if (shield != null) {
+				stack.set(DataComponents.BLOCKS_ATTACKS, new BlocksAttacks(0.05F, shield.disableCooldownScale(), shield.damageReductions(),
+					new BlocksAttacks.ItemDamageFunction(0.0F, 1.0F, 0.0F), shield.bypassedBy(), shield.blockSound(), shield.disableSound()));
+			}
 		}
 		return stack;
 	}
@@ -214,7 +225,12 @@ public final class BotwItems {
 
 	/** The actor name of a botw_item stack, or null for any other stack. */
 	public static String nameOf(ItemStack stack) {
-		return stack.is(BOTW_ITEM) ? stack.get(BOTW_NAME) : null;
+		return stack.is(BOTW_ITEM) || stack.is(BOTW_BOW) ? stack.get(BOTW_NAME) : null;
+	}
+
+	private static Item registerBow(String name) {
+		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, name));
+		return Registry.register(BuiltInRegistries.ITEM, key, new BotwBowItem(new Item.Properties().setId(key).durability(384).enchantable(1)));
 	}
 
 	private static Item register(String name) {

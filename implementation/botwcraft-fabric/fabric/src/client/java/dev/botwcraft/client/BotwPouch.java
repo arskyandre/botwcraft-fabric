@@ -34,6 +34,7 @@ public final class BotwPouch {
 				dev.botwcraft.item.BotwCrafted.convert(player);
 			}
 			dev.botwcraft.item.BotwWeapons.tick(player);
+			dev.botwcraft.item.BotwGear.tick(player);
 			dev.botwcraft.item.BotwArmor.tick(player);
 			dev.botwcraft.item.BotwItemSync.tick(player);
 		});
