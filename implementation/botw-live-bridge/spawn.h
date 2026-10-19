@@ -95,7 +95,8 @@ constexpr EffectCalls kEffects[]{
 };
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;int cookCount;char cook[kCookNames][kCookNameBytes];};
+constexpr uint64_t kBlastAfterMs=300;   // the bomb arrow's Explode after its barrel (arrowEffect)
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;uint32_t pouchSerial;int armorSlot,armorValue,takeSlot;int cookCount;char cook[kCookNames][kCookNameBytes];uint64_t after;};
 static std::mutex mutex;static std::deque<Request> queue;struct Hud{uint32_t level,time,value;float updates;int id;};static std::deque<Hud> huds;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
@@ -156,7 +157,8 @@ static void next(CPU* c){
     uint32_t room=c->gpr[3],pack=c->gpr[4],entryRoom=c->gpr[5];entryRoomAt=entryRoom;
     if(!base||pack<0x01000000||pack>=0xA0000000-0x100||thisUpdate>=kEachUpdate)return;
     if(c->gpr[6]>=0x01000000&&c->gpr[6]<0xA0000000-kWalls*kWallBytes)wallRoom=c->gpr[6];
-    {std::lock_guard lock(mutex);if(queue.empty())return;current=queue.front();queue.pop_front();--waiting;}
+    {std::lock_guard lock(mutex);if(queue.empty())return;current=queue.front();queue.pop_front();--waiting;
+        if(current.after&&GetTickCount64()<current.after){queue.push_back(current);++waiting;return;}}   // not yet (`after`): asked again at a later update
     // Asked before a screen behind which the map can change: the object to go, or the map the request was made
     // for, may be no more (the game takes every object of a map away itself).
     if((current.gone||current.map||current.remove>=0)&&current.screens!=body::stageScreens.load()){event("{\"event\":\"actor_spawn\",\"state\":\"dropped-with-the-map\",\"name\":\"%s\",\"proc\":%u,\"wall\":%d}",current.name,current.gone,current.wall);return;}
@@ -282,11 +284,17 @@ static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-
 // strike are made there: Explode (route-448: Link two blocks away lost 25), ExpandFireField (a burst of fire that lights
 // the grass), ExpandIceField (a burst of frost), ThunderRodLv1Thunder (route-449: a dome of lightning; like the rods'
 // own, these three do not hurt Link). Kinds as BotwArrows: 1 fire, 2 ice, 3 shock, 4 bomb (5 ancient: none).
+// Explode alone draws nothing (no effect link in ActorInfo, route-450); the bomb arrow's red blast is that of an
+// explosive barrel set off by it (route-452): a BarrelBomb half sunk into the ground, then Explode on it a little later.
 static void arrowEffect(int kind,const float at[3]){
     static const char* const kMade[]{"","ExpandFireField","ExpandIceField","ThunderRodLv1Thunder","Explode",""};
     if(kind<1||kind>5||!kMade[kind][0]){event("{\"event\":\"actor_spawn\",\"state\":\"arrow-effect-none\",\"kind\":%d}",kind);return;}
     Request r{};r.remove=-1;strncpy(r.name,kMade[kind],kNameBytes-1);for(int i=0;i<3;i++){r.at[i]=at[i];r.scale[i]=1;}
     event("{\"event\":\"actor_spawn\",\"state\":\"arrow-effect\",\"kind\":%d,\"name\":\"%s\",\"at\":[%.6g,%.6g,%.6g]}",kind,r.name,at[0],at[1],at[2]);
+    if(kind==4){
+        Request barrel=r;memset(barrel.name,0,kNameBytes);strncpy(barrel.name,"BarrelBomb",kNameBytes-1);barrel.at[1]-=.5f;ask(barrel);
+        r.at[1]+=.3f;r.after=GetTickCount64()+kBlastAfterMs;
+    }
     ask(r);
 }
 // pouch.h: the effect of a dish Steve ate, given to Link.
