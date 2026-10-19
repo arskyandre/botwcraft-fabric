@@ -484,8 +484,11 @@ public final class BotwLink {
 
 	// ---- Link's inventory (BOTW bridge, version 23) ------------------------------------------
 
-	/** One entry of the game's own list of what Link carries: its kind (POUCH_*), count or life * 100, its actor name. */
-	public record PouchItem(int type, int value, boolean equipped, String name) {
+	/**
+	 * One entry of the game's own list of what Link carries: its kind (POUCH_*), count or life * 100, its actor name;
+	 * for a dish what it heals (quarter hearts), its effect (-1 none), the effect's level and time (seconds), its price.
+	 */
+	public record PouchItem(int type, int value, boolean equipped, String name, int heal, int effect, int effectLevel, int effectTime, int price) {
 	}
 
 	/** The list as last read: whether the bridge reads the game's list, and the serial of the last request the game answered. */
@@ -512,7 +515,9 @@ public final class BotwLink {
 			for (int i = 0; i < count; i++) {
 				long r = b + PT_RECORDS + i * POUCH_RECORD_BYTES;
 				items.add(new PouchItem(s.get(JAVA_INT, r + PR_TYPE), s.get(JAVA_INT, r + PR_VALUE),
-					(s.get(JAVA_INT, r + PR_FLAGS) & POUCH_EQUIPPED) != 0, readName(s, r + PR_NAME, 64)));
+					(s.get(JAVA_INT, r + PR_FLAGS) & POUCH_EQUIPPED) != 0, readName(s, r + PR_NAME, 64), s.get(JAVA_INT, r + PR_HEAL),
+					Math.round(s.get(JAVA_FLOAT, r + PR_EFFECT)), Math.round(s.get(JAVA_FLOAT, r + PR_EFFECT_LEVEL)),
+					s.get(JAVA_INT, r + PR_EFFECT_TIME), s.get(JAVA_INT, r + PR_PRICE)));
 			}
 			VarHandle.loadLoadFence();
 			if ((int) INT.getAcquire(s, b + PT_SEQ) == seq1) {
@@ -533,7 +538,9 @@ public final class BotwLink {
 		MemorySegment s = shm;
 		byte[] bytes = name.getBytes(StandardCharsets.US_ASCII);
 		boolean equip = kind == Proto.POUCH_EQUIP || kind == Proto.POUCH_WEAR; // "" (and 0): none of the game's held or worn
-		if (s == null || bytes.length == 0 && !equip || bytes.length > 63 || value <= 0 && !equip && kind != Proto.POUCH_ADD || value < 0) {
+		boolean nameless = equip || kind == Proto.POUCH_COOK || kind == Proto.POUCH_EFFECT;
+		boolean zero = equip || kind == Proto.POUCH_ADD || kind == Proto.POUCH_COOK_THING; // an undyed armour, the pot's first place
+		if (s == null || bytes.length == 0 && !nameless || bytes.length > 63 || value <= 0 && !zero || value < 0) {
 			return 0;
 		}
 		long base = OFF_POUCH + POUCH_REQUESTS;

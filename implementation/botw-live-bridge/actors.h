@@ -38,13 +38,14 @@ static uint32_t be(const uint8_t* p){uint32_t v;memcpy(&v,p,4);return __builtin_
 static float bef(const uint8_t* p){uint32_t v=be(p);float f;memcpy(&f,&v,4);return f;}
 static bool word(uint32_t p,uint32_t& v){if((p&3)||!nativeDamage::guestRead(p,&v,4))return false;v=__builtin_bswap32(v);return true;}
 // 1 enemy, 2 person, 3 animal, 4 a thing that Link's weapons fell or break (a tree, a pot, a crate, a
-// barrel; not their far stand-ins). By the actor's name, which is how BOTW's own content is sorted.
+// barrel; not their far stand-ins; and a cooking pot, Item_CookSet*, which Steve right-clicks to cook: report 88,
+// step 11). By the actor's name, which is how BOTW's own content is sorted.
 static int kindOf(const char* name){
     if(!strncmp(name,"Enemy_",6))return 1;
     if(!strncmp(name,"Npc_",4))return 2;
     if(!strncmp(name,"Animal_",7))return 3;
     size_t length=strlen(name);if(length>4&&!strcmp(name+length-4,"_Far"))return 0;
-    if(!strncmp(name,"Obj_Tree",8)||!strcmp(name,"Pot")||strstr(name,"Pot_")||!strncmp(name,"Kibako",6)||!strncmp(name,"Barrel",6)||!strncmp(name,"Obj_BarrelOld",13))return 4;
+    if(!strncmp(name,"Obj_Tree",8)||!strcmp(name,"Pot")||strstr(name,"Pot_")||!strncmp(name,"Kibako",6)||!strncmp(name,"Barrel",6)||!strncmp(name,"Obj_BarrelOld",13)||!strncmp(name,"Item_CookSet",12))return 4;
     return 0;
 }
 static bool playerAt(float* at){

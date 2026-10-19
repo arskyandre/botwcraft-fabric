@@ -1,6 +1,13 @@
 package dev.botwcraft.item;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.botwcraft.link.BotwLink;
+import io.netty.buffer.ByteBuf;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.item.component.ItemLore;
 import dev.botwcraft.BotwCraft;
 import dev.botwcraft.combat.BotwNames;
 import net.minecraft.core.Registry;
@@ -42,7 +49,63 @@ public final class BotwItems {
 	public static final DataComponentType<Integer> BOTW_VALUE = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE,
 		Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, "botw_value"),
 		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+	/** A dish's own numbers (report 88, step 11): two dishes of one name can differ (BotwItems.Dish). */
+	public static final DataComponentType<Dish> BOTW_DISH = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE,
+		Identifier.fromNamespaceAndPath(BotwCraft.MOD_ID, "botw_dish"),
+		DataComponentType.<Dish>builder().persistent(Dish.CODEC).networkSynchronized(Dish.STREAM_CODEC).build());
 	public static final Item BOTW_ITEM = register("botw_item");
+
+	/**
+	 * What the game cooked into a dish (its CookData): what it heals in quarter hearts, its effect (the game's
+	 * CookEffectId, -1 none), the effect's level and time in seconds, its price.
+	 */
+	public record Dish(int heal, int effect, int level, int seconds, int price) {
+		public static final Codec<Dish> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.INT.fieldOf("heal").forGetter(Dish::heal), Codec.INT.fieldOf("effect").forGetter(Dish::effect),
+			Codec.INT.fieldOf("level").forGetter(Dish::level), Codec.INT.fieldOf("seconds").forGetter(Dish::seconds),
+			Codec.INT.fieldOf("price").forGetter(Dish::price)).apply(i, Dish::new));
+		public static final StreamCodec<ByteBuf, Dish> STREAM_CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Dish::heal,
+			ByteBufCodecs.VAR_INT, Dish::effect, ByteBufCodecs.VAR_INT, Dish::level, ByteBufCodecs.VAR_INT, Dish::seconds,
+			ByteBufCodecs.VAR_INT, Dish::price, Dish::new);
+		public static final Dish NONE = new Dish(0, -1, 0, 0, 0);
+
+		public static Dish of(BotwLink.PouchItem item) {
+			return new Dish(item.heal(), item.effect(), item.effectLevel(), item.effectTime(), item.price());
+		}
+
+		/** The game's effect names (CookEffectId), as a player would say them. */
+		public static String effectName(int id) {
+			return switch (id) {
+				case 1 -> "Healing";
+				case 2 -> "Extra Hearts";
+				case 4 -> "Heat Resistance";
+				case 5 -> "Cold Resistance";
+				case 6 -> "Shock Resistance";
+				case 10 -> "Attack Up";
+				case 11 -> "Defense Up";
+				case 12 -> "Stealth Up";
+				case 13 -> "Speed Up";
+				case 14 -> "Stamina Recovery";
+				case 15 -> "Extra Stamina";
+				case 16 -> "Flame Guard";
+				default -> "Effect " + id;
+			};
+		}
+
+		/** Lines for its tooltip: what it heals, its effect. */
+		public List<Component> lines() {
+			List<Component> out = new ArrayList<>();
+			if (heal > 0) {
+				out.add(Component.literal("Heals " + (heal % 4 == 0 ? String.valueOf(heal / 4) : String.valueOf(heal / 4.0F)) + " hearts"));
+			}
+			if (effect > 0) {
+				String time = seconds > 0 ? String.format(" %d:%02d", seconds / 60, seconds % 60) : "";
+				String level = effect == 2 ? " +" + this.level / 4 + " hearts" : effect == 14 || effect == 15 ? "" : " (level " + this.level + ")";
+				out.add(Component.literal(effectName(effect) + level + time));
+			}
+			return out;
+		}
+	}
 
 	private BotwItems() {
 	}
@@ -110,6 +173,20 @@ public final class BotwItems {
 		stack.set(DataComponents.EQUIPPABLE, Equippable.builder(BotwArmor.slotOf(info.armorType())).setEquipSound(sound).setAsset(look)
 			.setDamageOnHurt(false).build());
 		stack.set(BOTW_VALUE, value);
+		return stack;
+	}
+
+	/**
+	 * One of the game's dishes (report 88, step 11): one to a stack, with its own numbers; eaten in Minecraft it heals
+	 * what the game would and gives its effect to both (BotwFood).
+	 */
+	public static ItemStack dish(String name, Dish dish) {
+		ItemStack stack = stack(name, 1);
+		stack.set(DataComponents.MAX_STACK_SIZE, 1);
+		stack.set(BOTW_DISH, dish);
+		stack.set(DataComponents.FOOD, new FoodProperties(Math.max(1, dish.heal() / 2), 0.0F, true));
+		stack.set(DataComponents.CONSUMABLE, Consumables.DEFAULT_FOOD);
+		stack.set(DataComponents.LORE, new ItemLore(dish.lines()));
 		return stack;
 	}
 

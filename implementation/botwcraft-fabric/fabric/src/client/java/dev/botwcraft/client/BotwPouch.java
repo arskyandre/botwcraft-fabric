@@ -95,6 +95,12 @@ public final class BotwPouch {
 					minecraft.execute(() -> BotwPouchScreens.open(minecraft, tab));
 					return 1;
 				})))
+				.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("pot").executes(x -> {
+					// a cooking pot's screen without a pot of the game's near (BotwPotMenu; for tests)
+					Minecraft minecraft = Minecraft.getInstance();
+					minecraft.execute(() -> onServer(minecraft, dev.botwcraft.item.BotwPotMenu::open));
+					return 1;
+				}))
 				.then(move("take", true))
 				.then(move("put", false))
 				.then(change("remove", Proto.POUCH_REMOVE))

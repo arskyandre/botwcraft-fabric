@@ -210,6 +210,12 @@ public final class BotwItemSync {
 	 * own durability: those of his stacks no pouch item stands for.
 	 */
 	private static boolean askSingle(ServerPlayer player, BotwLink.Pouch pouch, String name, int dm) {
+		if (BotwMatches.dish(name)) {
+			// the game cannot be given a dish with its numbers yet (only its own pot makes one): Minecraft's only
+			mcOnly.merge(name, dm, Integer::sum);
+			BotwCraft.LOG.info("[BotwItems] Minecraft gained {} {}: a dish stays Minecraft's only", dm, name);
+			return true;
+		}
 		List<ItemStack> spare = match(player, pouch, name).stacks();
 		boolean armor = BotwItemInfo.of(name).armor();
 		int serial = 0;
@@ -259,9 +265,9 @@ public final class BotwItemSync {
 	}
 
 	/**
-	 * Pairs the player's stacks of a weapon or armour with the pouch's items of that name: the stack in his main hand
-	 * (the armour slot of its part) with the equipped item, the rest by the nearest durability. What is left on either
-	 * side is returned.
+	 * Pairs the player's stacks of a weapon, armour or dish with the pouch's items of that name: the stack in his main
+	 * hand (the armour slot of its part) with the equipped item, the rest by the nearest durability (a dish: the same
+	 * numbers first). What is left on either side is returned.
 	 */
 	public static Unmatched match(ServerPlayer player, BotwLink.Pouch pouch, String name) {
 		List<BotwLink.PouchItem> items = new ArrayList<>();
@@ -295,10 +301,9 @@ public final class BotwItemSync {
 		}
 		List<ItemStack> spare = new ArrayList<>();
 		for (ItemStack stack : stacks) {
-			int value = BotwItems.valueOf(stack);
 			BotwLink.PouchItem best = null;
 			for (BotwLink.PouchItem item : items) {
-				if (best == null || Math.abs(item.value() - value) < Math.abs(best.value() - value)) {
+				if (best == null || BotwMatches.distance(item, stack) < BotwMatches.distance(best, stack)) {
 					best = item;
 				}
 			}
@@ -343,7 +348,7 @@ public final class BotwItemSync {
 		int given = 0;
 		if (BotwMatches.single(name)) {
 			for (BotwLink.PouchItem item : match(player, BotwLink.readPouch(), name).items()) {
-				if (given >= k || !player.getInventory().add(BotwMatches.single(name, item.value()))) {
+				if (given >= k || !player.getInventory().add(BotwMatches.single(item))) {
 					break;
 				}
 				given++;

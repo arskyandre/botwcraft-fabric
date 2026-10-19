@@ -118,6 +118,7 @@ public final class BotwCombat {
 				proxy.setFormId(a.formId());
 				proxy.setSize(a.width(), a.height());
 				proxy.setSolid(a.solid());
+				proxy.setCook(a.name().startsWith("Item_CookSet"));
 				proxy.snapTo(a.x(), a.y(), a.z(), a.yaw(), 0.0F);
 				if (!a.name().isEmpty()) {
 					proxy.setCustomName(Component.literal(BotwNames.display(a.name()))); // the game's own name: the death message shows it

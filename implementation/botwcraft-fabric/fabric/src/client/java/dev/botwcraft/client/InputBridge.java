@@ -253,47 +253,14 @@ public final class InputBridge {
 		});
 	}
 
-	/**
-	 * BOTW bridge: a thing the game's player ate has an effect. The game's effect ids (its SpecialStatus table):
-	 * 2 LifeMaxUp (its yellow hearts: level is their amount in quarter hearts), 10 AttackUp, 11 DefenseUp,
-	 * 13 AllSpeed, 16 Fireproof. The others have no match in Minecraft and stay the game's own.
-	 */
+	/** BOTW bridge: a thing the game's player ate has an effect: its Minecraft match on Steve (BotwFood.mirror). */
 	private static void effect(Minecraft minecraft, int id, int level, int seconds) {
 		var server = minecraft.getSingleplayerServer();
 		if (minecraft.player == null || server == null || level <= 0) {
 			return;
 		}
 		var uuid = minecraft.player.getUUID();
-		server.execute(() -> {
-			ServerPlayer player = server.getPlayerList().getPlayer(uuid);
-			if (player == null || !player.isAlive()) {
-				return;
-			}
-			int ticks = seconds > 0 ? seconds * 20 : net.minecraft.world.effect.MobEffectInstance.INFINITE_DURATION;
-			String what;
-			if (id == 2) {
-				// Yellow hearts: Minecraft's absorption, of the same amount (a quarter heart is half a health point).
-				float extra = level * 0.5F;
-				int amplifier = Math.max(0, (int) Math.ceil(extra / 4.0F) - 1);
-				player.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.ABSORPTION, net.minecraft.world.effect.MobEffectInstance.INFINITE_DURATION, amplifier));
-				player.setAbsorptionAmount(extra);
-				what = "absorption " + extra;
-			} else {
-				var kind = switch (id) {
-					case 10 -> net.minecraft.world.effect.MobEffects.STRENGTH;
-					case 11 -> net.minecraft.world.effect.MobEffects.RESISTANCE;
-					case 13 -> net.minecraft.world.effect.MobEffects.SPEED;
-					case 16 -> net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE;
-					default -> null;
-				};
-				if (kind == null) {
-					return;
-				}
-				player.addEffect(new net.minecraft.world.effect.MobEffectInstance(kind, ticks, Math.min(level, 4) - 1));
-				what = kind.getRegisteredName() + " " + level;
-			}
-			dev.botwcraft.BotwCraft.LOG.info("BotwCraft: the game's effect {} level {} for {} s: {}", id, level, seconds, what);
-		});
+		server.execute(() -> dev.botwcraft.item.BotwFood.mirror(server.getPlayerList().getPlayer(uuid), id, level, seconds));
 	}
 
 	private static void key(Minecraft minecraft, long handle, int scancode, boolean down) {

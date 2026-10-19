@@ -1,10 +1,16 @@
 package dev.botwcraft.combat;
 
+import dev.botwcraft.item.BotwPotMenu;
 import dev.botwcraft.link.Proto;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -29,6 +35,8 @@ public class BotwActorEntity extends LivingEntity {
 	private static final EntityDataAccessor<Integer> FORM_ID = SynchedEntityData.defineId(BotwActorEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Float> WIDTH = SynchedEntityData.defineId(BotwActorEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Float> HEIGHT = SynchedEntityData.defineId(BotwActorEntity.class, EntityDataSerializers.FLOAT);
+	// Report 88, step 11: a cooking pot (Item_CookSet*): right-clicked, its screen opens (BotwPotMenu).
+	private static final EntityDataAccessor<Boolean> COOK = SynchedEntityData.defineId(BotwActorEntity.class, EntityDataSerializers.BOOLEAN);
 
 	// This tick's hit, flushed to BOTW by BotwCombat after all attacks for the tick have landed
 	// (Player.attack adds its sprint/enchantment knockback after hurtServer returns).
@@ -64,6 +72,7 @@ public class BotwActorEntity extends LivingEntity {
 		builder.define(FORM_ID, 0);
 		builder.define(WIDTH, 0.6F);
 		builder.define(HEIGHT, 1.8F);
+		builder.define(COOK, false);
 	}
 
 	public void setSize(float width, float height) {
@@ -212,6 +221,23 @@ public class BotwActorEntity extends LivingEntity {
 
 	public void setSolid(boolean solid) {
 		this.solid = solid;
+	}
+
+	public void setCook(boolean cook) {
+		if (this.entityData.get(COOK) != cook) {
+			this.entityData.set(COOK, cook);
+		}
+	}
+
+	@Override
+	public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
+		if (!this.entityData.get(COOK) || hand != InteractionHand.MAIN_HAND) {
+			return super.interact(player, hand, location);
+		}
+		if (player instanceof ServerPlayer server && dev.botwcraft.net.BotwNet.isHost(server)) {
+			BotwPotMenu.open(server); // the pot cooks from the pouch of the player who plays the other game
+		}
+		return InteractionResult.SUCCESS;
 	}
 
 	@Override

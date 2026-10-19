@@ -1,5 +1,6 @@
 package dev.botwcraft.item;
 
+import dev.botwcraft.link.BotwLink;
 import dev.botwcraft.link.Proto;
 import java.util.HashMap;
 import java.util.List;
@@ -79,20 +80,47 @@ public final class BotwMatches {
 		return BY_ITEM.get(stack.getItem());
 	}
 
-	/** A weapon, bow, shield or piece of armour of the game: each one is its own (one to a Minecraft stack, its own value). */
+	/** A dish of the game (cooked: meals, elixirs, dubious food): each one its own, with its own numbers. */
+	public static boolean dish(String name) {
+		return name != null && name.startsWith("Item_Cook_");
+	}
+
+	/** A weapon, bow, shield, piece of armour or dish of the game: each one is its own (one to a Minecraft stack, its own value). */
 	public static boolean single(String name) {
+		if (dish(name)) {
+			return true;
+		}
 		BotwItemInfo.Info info = BotwItemInfo.of(name);
 		return info != null && (info.weapon() || info.armor());
 	}
 
-	/** One of the game's single things with its value (a weapon's durability, an armour's dye). */
+	/** One of the game's single things with its value (a weapon's durability, an armour's dye; a dish without its numbers). */
 	public static ItemStack single(String name, int value) {
+		if (dish(name)) {
+			return BotwItems.dish(name, BotwItems.Dish.NONE);
+		}
 		BotwItemInfo.Info info = BotwItemInfo.of(name);
 		return info != null && info.armor() ? BotwItems.armor(name, value) : BotwItems.weapon(name, value);
 	}
 
-	/** A new one's value: a weapon at full durability, an armour undyed. */
+	/** The Minecraft stack of one of the pouch's single things: its value, a dish its numbers. */
+	public static ItemStack single(BotwLink.PouchItem item) {
+		return dish(item.name()) ? BotwItems.dish(item.name(), BotwItems.Dish.of(item)) : single(item.name(), item.value());
+	}
+
+	/** How far a pouch item is from standing for a stack of its name: 0 the same (a dish's numbers, a weapon's durability). */
+	public static long distance(BotwLink.PouchItem item, ItemStack stack) {
+		if (dish(item.name())) {
+			return BotwItems.Dish.of(item).equals(stack.get(BotwItems.BOTW_DISH)) ? 0 : 1;
+		}
+		return Math.abs((long) item.value() - BotwItems.valueOf(stack));
+	}
+
+	/** A new one's value: a weapon at full durability, an armour undyed, a dish one. */
 	public static int fresh(String name) {
+		if (dish(name)) {
+			return 1;
+		}
 		BotwItemInfo.Info info = BotwItemInfo.of(name);
 		return info == null || info.armor() ? 0 : info.life() * 100;
 	}

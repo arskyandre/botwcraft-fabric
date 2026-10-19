@@ -43,6 +43,8 @@ public final class Proto {
 	public static final int POUCH_MOST = 420;
 	public static final long PT_SEQ = 0x00, PT_COUNT = 0x04, PT_LIVE = 0x08, PT_DONE = 0x0C, PT_RECORDS = 0x40;
 	public static final long POUCH_RECORD_BYTES = 128, PR_TYPE = 0, PR_VALUE = 4, PR_FLAGS = 8, PR_NAME = 64;
+	// A dish's (report 88, step 11): what it heals in quarter hearts, its effect's time in seconds, its price, its effect (a float, -1 none), the effect's level (a float)
+	public static final long PR_HEAL = 12, PR_EFFECT_TIME = 16, PR_PRICE = 20, PR_EFFECT = 24, PR_EFFECT_LEVEL = 28;
 	public static final int POUCH_EQUIPPED = 1;
 	// The game's item kinds (PouchType)
 	public static final int POUCH_SWORD = 0, POUCH_BOW = 1, POUCH_ARROW = 2, POUCH_SHIELD = 3, POUCH_HEAD = 4, POUCH_UPPER = 5,
@@ -50,6 +52,9 @@ public final class Proto {
 	public static final long POUCH_REQUESTS = 0xE000, PQ_HEAD = 0x00, PQ_TAIL = 0x40, PQ_DATA = 0x80, POUCH_REQUEST_BYTES = 80;
 	public static final int POUCH_REQUEST_ENTRIES = 64;
 	public static final int POUCH_ADD = 1, POUCH_REMOVE = 2, POUCH_EQUIP = 3, POUCH_WEAR = 4;
+	// Report 88, step 11: one of up to five things for the pot (value its place, 0 to 4); cook them (value how many; no name);
+	// a dish Steve ate gives Link its effect (value = id | level << 8 | seconds << 16; no name)
+	public static final int POUCH_COOK_THING = 5, POUCH_COOK = 6, POUCH_EFFECT = 7;
 
 	// Input types added in v5
 	public static final int IN_HURT = 7;

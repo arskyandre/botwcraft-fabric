@@ -1,5 +1,6 @@
 package dev.botwcraft.client;
 
+import dev.botwcraft.item.BotwPotMenu;
 import dev.botwcraft.item.BotwPouchMenu;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -8,6 +9,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.HopperScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 
@@ -29,6 +31,15 @@ public final class BotwPouchScreens {
 				Screens.getWidgets(screen).add(Button.builder(Component.literal("BOTW Pouch"), b -> open(minecraft)).pos(x, y).size(70, 20).build());
 			} else if (screen instanceof ContainerScreen chest && chest.getMenu() instanceof BotwPouchMenu menu) {
 				tabs(minecraft, chest, menu, width, height);
+			} else if (screen instanceof HopperScreen pot && pot.getTitle().getString().equals(BotwPotMenu.TITLE)) {
+				// a BOTW cooking pot (BotwPotMenu, drawn by Minecraft's hopper screen): its Cook button, right of it
+				int x = (width + 176) / 2 + 4;
+				int y = (height - 133) / 2 + 16;
+				Screens.getWidgets(screen).add(Button.builder(Component.literal("Cook"), b -> {
+					if (minecraft.gameMode != null) {
+						minecraft.gameMode.handleInventoryButtonClick(pot.getMenu().containerId, BotwPotMenu.BUTTON_COOK);
+					}
+				}).pos(x, y).size(50, 20).build());
 			}
 		});
 	}
