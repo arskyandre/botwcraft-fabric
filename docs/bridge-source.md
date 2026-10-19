@@ -64,7 +64,7 @@ use what an earlier one defined). `build.ps1` compiles it with `g++ -std=c++23`.
 | `render.h` | The plain draw path and the overlay (Minecraft's HUD over the final picture). |
 | `mesh.vert`, `mesh.frag`, `gbuffer.frag`, `shadow.frag`, `hdr.frag`, `overlay.vert`, `overlay.frag` | The shaders. |
 | `walls.h` | Minecraft's solid blocks as ground and walls in the game's physics. |
-| `spawn.h` | Asks the game for one of its own objects at a place (used by tests). |
+| `spawn.h` | Asks the game for one of its own objects at a place (used by tests); adds to and takes from Link's inventory by the game's own functions (`pouch-add`, `pouch-remove`). |
 
 ### Tools inside the DLL for finding things out
 

@@ -1709,6 +1709,10 @@ cmpwi r12, 4
 beq ActorSpawnWeapon
 cmpwi r12, 5
 beq ActorSpawnHold
+cmpwi r12, 6
+beq ActorSpawnItemGet
+cmpwi r12, 7
+beq ActorSpawnRemoveItem
 bl 0x037B5E8C
 b ActorSpawnAnswer
 ActorSpawnWeapon:
@@ -1716,6 +1720,12 @@ bl 0x02A15998
 b ActorSpawnAnswer
 ActorSpawnHold:
 bl 0x020080F0
+b ActorSpawnAnswer
+ActorSpawnItemGet:
+bl 0x02EB53E4
+b ActorSpawnAnswer
+ActorSpawnRemoveItem:
+bl 0x02EB6258
 b ActorSpawnAnswer
 ActorSpawnDelete:
 bl 0x0378A374

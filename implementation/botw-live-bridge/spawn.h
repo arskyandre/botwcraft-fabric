@@ -38,6 +38,13 @@
 // `hold name [slot]` hands the running object of that name nearest the player (within 20 units; asked for
 // with a line of its own before) to the player by that function (slot 0 unless given). Tried for five seconds.
 //
+// `pouch-add name [value]` and `pouch-remove name [count]` change Link's inventory by the game's own functions
+// (report 88, step 2; found by the strings they report, "PouchGet" and "PouchDelete"): PauseMenuDataMgr::itemGet
+// (02EB53E4; r3 the manager, *0x10469978; r4 the name as a string object; r5 the value: a count, or a weapon's
+// life; r6 a modifier, here none) and PauseMenuDataMgr::removeItem (02EB6258; r3 the manager, r4 the name), which
+// takes one away (a stack less one, else the item, never an equipped one): a count of n is n requests. The
+// string object and its text are in the pack's room for the call only (the game copies the name).
+//
 // `delete n` asks the game to remove the n-th object asked for as the map asks (from 0):
 // BaseProc::deleteLater (0378A374; the object from its record's +0x24, where the game writes it once
 // the object exists; reason 0). `slots` writes each record's object and its state to the control log.
@@ -48,9 +55,10 @@
 // same with Shape=Box as an AI value in the pack; a sphere of radius 6 for a scale of 6, 4, 1 either way.
 #pragma once
 namespace spawn {
+constexpr uint32_t kPouchMgr=0x10469978,kItemGet=0x02EB53E4,kRemoveItem=0x02EB6258;
 constexpr uint32_t kCreator=0x1047C2B8,kHeapOwner=0x10463F6C,kEquipCreator=0x10463708,kStringTable=0x10263910;
 constexpr uint32_t kNameSlots=16,kNameBytes=32,kEachUpdate=4,kEntrySlots=8,kEntryBytes=0x200,kDeleteLater=0x0378A374,kWalls=256,kWallBytes=0x160;
-struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;};
+struct Request{char name[kNameBytes];float at[3];float scale[3];bool scaled;char key[2][kNameBytes];char text[2][kNameBytes];int extras;bool map,pack;int remove;int weaponLife;bool hold;uint64_t since;int slot;uint32_t gone,goneId;int wall;uint32_t screens;int pouch,pouchValue;};
 static std::mutex mutex;static std::deque<Request> queue;static std::atomic<uint32_t> waiting{0};
 static Request current;static uint32_t thisUpdate=0,asked=0,accepted=0,entriesUsed=0;static std::atomic<uint32_t> entryRoomAt{0},entriesListed{0};static std::vector<std::string> names;
 // The weapon last handed to the player by `hold` (swing.h asks and reads this).
@@ -125,6 +133,12 @@ static void next(CPU* c){
         if(!known||(state>>24)==3){event("{\"event\":\"actor_spawn\",\"state\":\"nothing-to-delete\",\"slot\":%d,\"proc\":%u,\"proc_state\":%u}",current.remove,proc,state>>24);return;}
         c->gpr[3]=proc;c->gpr[4]=0;c->gpr[12]=3;++thisUpdate;return;
     }
+    if(current.pouch){   // 1 itemGet, 2 removeItem
+        uint32_t mgr=0;
+        if(!actors::word(kPouchMgr,mgr)||mgr<0x10000000){event("{\"event\":\"pouch_change\",\"state\":\"refused\",\"name\":\"%s\",\"manager\":%u}",current.name,mgr);return;}
+        auto p=base+pack;memset(p,0,0x10+kNameBytes);put(p,pack+0x10);put(p+4,kStringTable);memcpy(p+0x10,current.name,strnlen(current.name,kNameBytes-1));
+        c->gpr[3]=mgr;c->gpr[4]=pack;c->gpr[5]=uint32_t(current.pouchValue);c->gpr[6]=0;c->gpr[12]=current.pouch==1?6:7;++thisUpdate;return;
+    }
     uint32_t creator=0,owner=0,heap=0;bool roomLeft=true;
     if(current.hold){
         uint32_t weapon=actors::seekFound.load(),player=body::identityActor.load(),state=0;
@@ -186,6 +200,7 @@ static void result(CPU* c){
     if(current.wall>0&&!current.gone)return;   // walls.h tells of them itself, in sums
     if(current.gone){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"proc\":%u,\"id\":%u}",yes?"delete-asked":"delete-declined",current.gone,current.goneId);return;}
     if(current.remove>=0){event("{\"event\":\"actor_spawn\",\"state\":\"%s\",\"slot\":%d}",yes?"delete-asked":"delete-declined",current.remove);return;}
+    if(current.pouch){event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
     if(current.weaponLife>0){event("{\"event\":\"actor_spawn\",\"state\":\"weapon-asked\",\"name\":\"%s\",\"life\":%d,\"r3\":%u}",current.name,current.weaponLife,c->gpr[3]);return;}
     accepted+=yes;
@@ -198,6 +213,15 @@ static void poll(){
     {std::ifstream file(path);std::string line;
     while(std::getline(file,line)){
         std::istringstream in(line);std::string name;Request r{};r.remove=-1;if(!(in>>name))continue;
+        if(name=="pouch-add"||name=="pouch-remove"){
+            std::string which;int n=0;if(!(in>>which)||which.size()>=kNameBytes)continue;
+            bool plain=true;for(char ch:which)plain&=ch>0x20&&ch<0x7F&&ch!='"'&&ch!=92;if(!plain)continue;
+            if(!(in>>n)||n<1)n=1;
+            strncpy(r.name,which.c_str(),kNameBytes-1);
+            if(name=="pouch-add"){r.pouch=1;r.pouchValue=std::min(n,100000);ask(r);}
+            else{r.pouch=2;for(int k=0;k<std::min(n,999);k++)ask(r);}
+            continue;
+        }
         if(name=="delete"){if(in>>r.remove&&r.remove>=0)ask(r);continue;}
         if(name=="hold"){
             std::string which;if(!(in>>which)||which.size()>=sizeof(actors::seekName))continue;
