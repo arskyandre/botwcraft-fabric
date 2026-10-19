@@ -74,10 +74,12 @@ public final class BotwSaves {
 			} else if (save == 0) {
 				write(player, folder.resolve("before-load-" + System.currentTimeMillis() + ".dat"));
 				read(player, new CompoundTag());
+				dev.botwcraft.item.BotwItemSync.rebase();
 				BotwCraft.LOG.info("BotwCraft: a new game; the player starts with nothing");
 			} else if (Files.exists(file)) {
 				write(player, folder.resolve("before-load-" + System.currentTimeMillis() + ".dat"));
 				read(player, NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()));
+				dev.botwcraft.item.BotwItemSync.rebase();
 				BotwCraft.LOG.info("BotwCraft: save {} loaded by the game; the player's things of that save are back", save);
 			} else {
 				write(player, file);

@@ -1,0 +1,258 @@
+package dev.botwcraft.item;
+
+import dev.botwcraft.BotwCraft;
+import dev.botwcraft.link.BotwLink;
+import dev.botwcraft.link.Proto;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * BOTW bridge (report 88, "one item, two views"): the things the player carries are the other game's, counted once.
+ *
+ * <p>For each thing the game keeps by count (BotwMatches.counted), the game's count B is what the player has: the
+ * Minecraft stacks he carries (M) and the rest, which waits in the pouch (B - M; the pouch screen shows it). A change
+ * on Minecraft's side (crafted with, placed, dropped, put in a chest, picked up) is asked of the game by its own
+ * functions; a change on the game's side (picked up there, sold, cooked) is followed here: what the game gains waits
+ * in the pouch, what it loses comes first from the pouch and then from the player's stacks.
+ *
+ * <p>What the game refuses (its pouch is full) stays Minecraft's only. While another screen than the player's own
+ * inventory is open (a crafting table, a chest), Minecraft's side is counted after it closes. The game's side is
+ * followed only when its list has not changed for half a second (a save being loaded rebuilds the list), and a load
+ * (BotwSaves) starts the count anew. Runs on the server thread, for the player who plays the other game.
+ */
+public final class BotwItemSync {
+	private BotwItemSync() {
+	}
+
+	/** The game's count as last agreed, with what was asked of it since. */
+	private static final Map<String, Integer> synced = new HashMap<>();
+	/** The Minecraft count as last agreed. */
+	private static final Map<String, Integer> carried = new HashMap<>();
+	/** Carried in Minecraft but refused by the game. */
+	private static final Map<String, Integer> mcOnly = new HashMap<>();
+	/** The serial of a request in flight, and how many it asked for. */
+	private static final Map<String, int[]> pending = new HashMap<>();
+	private static boolean based;
+	private static int lastHash;
+	private static int lastSize;
+	private static long stableSince;
+	private static Map<String, Integer> lastBotw = Map.of();
+
+	/** Count anew (a save of the other game was loaded, and BotwSaves put back what the player carried with it). */
+	public static void rebase() {
+		based = false;
+	}
+
+	/** The game's counts of the things kept by count. */
+	private static Map<String, Integer> botwCounts(BotwLink.Pouch pouch) {
+		Map<String, Integer> out = new HashMap<>();
+		for (BotwLink.PouchItem item : pouch.items()) {
+			if (BotwMatches.counted(item.type(), item.name())) {
+				out.merge(item.name(), Math.max(item.value(), 0), Integer::sum);
+			}
+		}
+		return out;
+	}
+
+	/** What the player carries of the game's things: his inventory, and in his own inventory screen what the cursor holds and the crafting grid. */
+	private static Map<String, Integer> mcCounts(ServerPlayer player) {
+		Map<String, Integer> out = new HashMap<>();
+		Inventory inventory = player.getInventory();
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			count(out, inventory.getItem(slot));
+		}
+		if (player.containerMenu == player.inventoryMenu) {
+			count(out, player.containerMenu.getCarried());
+			var grid = player.inventoryMenu.getCraftSlots();
+			for (int slot = 0; slot < grid.getContainerSize(); slot++) {
+				count(out, grid.getItem(slot));
+			}
+		}
+		return out;
+	}
+
+	private static void count(Map<String, Integer> out, ItemStack stack) {
+		String name = BotwMatches.botwName(stack);
+		if (name != null) {
+			out.merge(name, stack.getCount(), Integer::sum);
+		}
+	}
+
+	/** The latest pouch, for the pouch screen: the game's counts of the things kept by count. */
+	public static Map<String, Integer> lastBotw() {
+		return lastBotw;
+	}
+
+	public static void tick(ServerPlayer player) {
+		BotwLink.Pouch pouch = BotwLink.readPouch();
+		if (pouch == null || !pouch.live()) {
+			return;
+		}
+		Map<String, Integer> botw = botwCounts(pouch);
+		lastBotw = botw;
+		long now = System.currentTimeMillis();
+		int hash = botw.hashCode();
+		if (hash != lastHash) {
+			if (lastSize > 8 && botw.size() < lastSize / 2) {
+				based = false; // most of the list went at once: the game is loading a save
+			}
+			lastHash = hash;
+			lastSize = botw.size();
+			stableSince = now;
+		}
+		boolean stable = now - stableSince >= 500;
+		boolean otherScreen = player.containerMenu != player.inventoryMenu;
+		Map<String, Integer> mc = mcCounts(player);
+		if (!based) {
+			if (stable && !otherScreen && pending.isEmpty()) {
+				base(botw, mc);
+			}
+			return;
+		}
+		Set<String> names = new HashSet<>(botw.keySet());
+		names.addAll(mc.keySet());
+		names.addAll(synced.keySet());
+		for (String name : names) {
+			int b = botw.getOrDefault(name, 0);
+			int[] asked = pending.get(name);
+			if (asked != null) {
+				if (pouch.done() - asked[0] < 0) {
+					continue; // the game has not answered yet
+				}
+				pending.remove(name);
+				int expected = synced.getOrDefault(name, 0);
+				if (asked[1] > 0 && b < expected) {
+					int refused = Math.min(expected - b, asked[1]);
+					mcOnly.merge(name, refused, Integer::sum);
+					synced.put(name, expected - refused);
+					BotwCraft.LOG.info("[BotwItems] the game refused {} {} (its pouch is full): they stay Minecraft's only", refused, name);
+				}
+			}
+			int m = mc.getOrDefault(name, 0);
+			int dm = m - carried.getOrDefault(name, 0);
+			if (dm != 0 && !otherScreen) {
+				int only = mcOnly.getOrDefault(name, 0);
+				if (dm < 0 && only > 0) {
+					int fromOnly = Math.min(only, -dm);
+					mcOnly.put(name, only - fromOnly);
+					dm += fromOnly;
+				}
+				if (dm != 0 && !ask(name, dm)) {
+					continue; // no room in the request ring: again next time
+				}
+				carried.put(name, m);
+				continue;
+			}
+			if (!stable) {
+				continue;
+			}
+			int s = synced.getOrDefault(name, 0);
+			if (b == s) {
+				continue;
+			}
+			int inGame = m - mcOnly.getOrDefault(name, 0);
+			if (b < inGame) {
+				if (otherScreen) {
+					continue; // after the screen closes
+				}
+				int taken = take(player, name, inGame - b);
+				carried.put(name, m - taken);
+				BotwCraft.LOG.info("[BotwItems] the game has {} {} now: {} taken from the player", b, name, taken);
+			} else {
+				BotwCraft.LOG.info("[BotwItems] the game has {} {} now ({} before): {} wait in the pouch", b, name, s, b - inGame);
+			}
+			synced.put(name, b);
+		}
+	}
+
+	/** The first count: Minecraft stacks the game does not have yet are given to it; the rest of the game's waits in the pouch. */
+	private static void base(Map<String, Integer> botw, Map<String, Integer> mc) {
+		synced.clear();
+		carried.clear();
+		mcOnly.clear();
+		synced.putAll(botw);
+		for (var e : mc.entrySet()) {
+			int b = botw.getOrDefault(e.getKey(), 0);
+			carried.put(e.getKey(), e.getValue());
+			if (e.getValue() > b) {
+				carried.put(e.getKey(), b);
+			}
+		}
+		based = true;
+		BotwCraft.LOG.info("[BotwItems] counted anew: {} of the game's things, {} carried in Minecraft", botw.size(), mc.size());
+		// What the player carries beyond the game's count is asked of the game on the next ticks (carried was set to the game's count).
+	}
+
+	/** Asks the game for a change of dm (more or less); false when it could not be sent. */
+	private static boolean ask(String name, int dm) {
+		int serial = BotwLink.pushPouchRequest(dm > 0 ? Proto.POUCH_ADD : Proto.POUCH_REMOVE, Math.abs(dm), name);
+		if (serial == 0) {
+			return false;
+		}
+		pending.put(name, new int[] { serial, dm });
+		synced.merge(name, dm, Integer::sum);
+		BotwCraft.LOG.info("[BotwItems] Minecraft {} {} {}: asked the game ({})", dm > 0 ? "gained" : "lost", Math.abs(dm), name, serial);
+		return true;
+	}
+
+	/** Takes up to n of the game's thing from the player's stacks; how many were taken. */
+	private static int take(ServerPlayer player, String name, int n) {
+		Inventory inventory = player.getInventory();
+		int left = n;
+		for (int slot = inventory.getContainerSize() - 1; slot >= 0 && left > 0; slot--) {
+			ItemStack stack = inventory.getItem(slot);
+			if (name.equals(BotwMatches.botwName(stack))) {
+				int k = Math.min(left, stack.getCount());
+				stack.shrink(k);
+				left -= k;
+			}
+		}
+		if (left < n) {
+			player.containerMenu.broadcastChanges();
+		}
+		return n - left;
+	}
+
+	/** How many of the game's thing wait in the pouch (the game has them, the player does not carry them). */
+	public static int waiting(String name) {
+		return Math.max(0, synced.getOrDefault(name, 0) - (carried.getOrDefault(name, 0) - mcOnly.getOrDefault(name, 0)));
+	}
+
+	/** The pouch screen (and /pouch take): n of what waits in the pouch go to the player's inventory; how many went. */
+	public static int fromPouch(ServerPlayer player, String name, int n) {
+		if (!based) {
+			return 0;
+		}
+		int k = Math.min(n, waiting(name));
+		int given = 0;
+		while (given < k) {
+			ItemStack stack = BotwMatches.stack(name, Math.min(k - given, 64));
+			int size = stack.getCount();
+			if (!player.getInventory().add(stack)) {
+				given += size - stack.getCount();
+				break;
+			}
+			given += size;
+		}
+		if (given > 0) {
+			carried.merge(name, given, Integer::sum);
+			player.containerMenu.broadcastChanges();
+		}
+		return given;
+	}
+
+	/** The pouch screen (and /pouch put): n of the player's stacks of the game's thing go back to wait in the pouch; how many went. */
+	public static int toPouch(ServerPlayer player, String name, int n) {
+		if (!based) {
+			return 0;
+		}
+		int k = take(player, name, Math.min(n, carried.getOrDefault(name, 0) - mcOnly.getOrDefault(name, 0)));
+		carried.merge(name, -k, Integer::sum);
+		return k;
+	}
+}

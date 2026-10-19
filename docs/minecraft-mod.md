@@ -36,6 +36,7 @@ It makes a normal Minecraft client into the player's half of the bridge.
 | Combat | `combat/BotwCombat`, `combat/BotwActorEntity`, `client/ProxySync`, `client/BotwSwing` | The other game's creatures as unseen stand-in entities at their exact places: Minecraft's weapons hit them, and their hits come back as Minecraft damage. |
 | Runes | `rune/BotwRunes` | BOTW only: the rune items. The rune in the main hand is told to the game every frame. |
 | Saves | `save/BotwSaves` | BOTW only: what the player carries is written to a file with each save of the game's and put back when the game loads that save. |
+| Link's inventory | `item/BotwItemSync`, `item/BotwMatches`, `item/BotwItems`, `client/BotwPouch` | BOTW only: one item, two views. The game's list of what Link carries comes over (`PouchTable`); a thing with a Minecraft match is that Minecraft item, the rest one `botw_item` named by the game. Changes on either side reach the other through the game's own functions; what the game gains waits in the pouch. `/pouch` for tests. |
 | Names of the game's creatures | `combat/BotwNames` | BOTW only: a creature's stand-in carries the game's English name (from `-Dbotwcraft.actorNames`), so Minecraft's death message names who killed the player. |
 | Climbing and stamina | `world/BotwClimb`, `client/BotwClimbClient`, `client/StaminaHud`, `mixin/LivingEntityClimbMixin` | BOTW only: the player climbs the game's walls by Minecraft's ladder rules; going up costs the game's stamina, which a row of the HUD shows. |
 | Walking with Link | `client/BotwClient` (`McState.pushX/Z`), `client/mixin/EntityCollideMixin`, `client/mixin/LocalPlayerSprintMixin` | BOTW only: what collision took from the player's step goes to the bridge as a push; no sprint while the game's stamina is used up (sprinting is the game's dash). |
@@ -55,6 +56,7 @@ swimming and climbing, projectiles, the window (hidden), the frame limiter, the 
   rune.
 - Effects of the game's food as Minecraft effects; hearts tied to Link's hearts.
 - What the player carries goes with the game's saves (`save/BotwSaves`).
+- Link's inventory and Minecraft's are one (`item/`): the game's things are Minecraft items, counted once in both games.
 - Climbing the game's walls after a jump, at Minecraft's ladder speed unless set (`-Dbotwcraft.climbSpeed`, from `lab/climb-speed.txt`), and the game's stamina in the HUD.
 - Small changes for scenes of the game's (the player's model is exported while the game's camera is shown).
 

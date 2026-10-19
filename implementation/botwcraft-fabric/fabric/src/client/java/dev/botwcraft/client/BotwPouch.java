@@ -29,6 +29,7 @@ public final class BotwPouch {
 		if (++ticks % 2 != 0) {
 			return;
 		}
+		onServer(minecraft, dev.botwcraft.item.BotwItemSync::tick);
 		BotwLink.Pouch pouch = BotwLink.readPouch();
 		if (pouch == null) {
 			return;
@@ -77,6 +78,8 @@ public final class BotwPouch {
 					return 1;
 				})
 				.then(change("add", Proto.POUCH_ADD))
+				.then(move("take", true))
+				.then(move("put", false))
 				.then(change("remove", Proto.POUCH_REMOVE)));
 		});
 	}
@@ -87,6 +90,37 @@ public final class BotwPouch {
 				.executes(x -> ask(x, kind, 1))
 				.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument("n", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
 					.executes(x -> ask(x, kind, com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x, "n")))));
+	}
+
+	/** Runs on the server thread for the player who plays the other game (this client's player, single player or the LAN host). */
+	private static void onServer(Minecraft minecraft, java.util.function.Consumer<net.minecraft.server.level.ServerPlayer> work) {
+		var server = minecraft.getSingleplayerServer();
+		if (minecraft.player == null || server == null) {
+			return;
+		}
+		var uuid = minecraft.player.getUUID();
+		server.execute(() -> {
+			var player = server.getPlayerList().getPlayer(uuid);
+			if (player != null && player.isAlive()) {
+				work.accept(player);
+			}
+		});
+	}
+
+	/** take: what waits in the pouch to the inventory; put: back to the pouch (as the pouch screen will). */
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> move(String word, boolean take) {
+		return net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal(word)
+			.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+				.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument("n", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+					.executes(x -> {
+						String name = com.mojang.brigadier.arguments.StringArgumentType.getString(x, "name");
+						int n = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x, "n");
+						onServer(Minecraft.getInstance(), player -> {
+							int moved = take ? dev.botwcraft.item.BotwItemSync.fromPouch(player, name, n) : dev.botwcraft.item.BotwItemSync.toPouch(player, name, n);
+							BotwCraft.LOG.info("[BotwPouch] {} {} {}: {} moved", word, n, name, moved);
+						});
+						return 1;
+					})));
 	}
 
 	private static int ask(com.mojang.brigadier.context.CommandContext<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> x, int kind, int n) {
