@@ -36,6 +36,10 @@ public final class ArrowWheel {
 	private static List<Integer> kinds = List.of();
 	private static int pointed = -1, picked = -1;
 	private static float px, py;
+	/** How far each place has grown into the highlight (0 to 1), eased toward the one pointed at (the user, 2026-10-20). */
+	private static final float[] grow = new float[BotwArrows.KINDS.length];
+	private static final float GROW_MS = 90.0F;
+	private static long drawnAt;
 
 	public static void init() {
 		ClientTickEvents.END_CLIENT_TICK.register(minecraft -> tick(minecraft));
@@ -78,6 +82,10 @@ public final class ArrowWheel {
 		if (held && !open && System.currentTimeMillis() - pressedAt >= HOLD_MS && usable(minecraft)) {
 			kinds = BotwArrows.available(minecraft.player);
 			pointed = kinds.indexOf(BotwArrows.current(minecraft.player));
+			for (int i = 0; i < grow.length; i++) {
+				grow[i] = i == pointed ? 1.0F : 0.0F;
+			}
+			drawnAt = 0;
 			px = py = 0.0F;
 			open = true;
 
@@ -134,6 +142,16 @@ public final class ArrowWheel {
 		return 1.0F - (1.0F - t) * (1.0F - t) * (1.0F - t);
 	}
 
+	/** A colour between two (ARGB), channel by channel. */
+	private static int mix(int from, int to, float t) {
+		int out = 0;
+		for (int shift = 0; shift < 32; shift += 8) {
+			int a = (from >>> shift) & 0xFF, b = (to >>> shift) & 0xFF;
+			out |= Math.round(Mth.lerp(t, a, b)) << shift;
+		}
+		return out;
+	}
+
 	private static int alpha(int argb, float a) {
 		return (Math.round(((argb >>> 24) & 0xFF) * Mth.clamp(a, 0.0F, 1.0F)) << 24) | (argb & 0xFFFFFF);
 	}
@@ -166,10 +184,17 @@ public final class ArrowWheel {
 			}
 		}
 		int n = kinds.size();
+		// each place grows into the highlight and shrinks out of it, smoothly
+		float step = drawnAt == 0 ? 1.0F : Mth.clamp((now - drawnAt) / GROW_MS, 0.0F, 1.0F);
+		drawnAt = now;
+		for (int i = 0; i < n && i < grow.length; i++) {
+			grow[i] += ((i == pointed ? 1.0F : 0.0F) - grow[i]) * step;
+		}
 		for (int i = 0; i < n; i++) {
 			float a = Mth.TWO_PI * i / n;
 			float x = cx + Mth.sin(a) * radius, y = cy - Mth.cos(a) * radius;
 			boolean on = i == pointed;
+			float g = i < grow.length ? grow[i] : on ? 1.0F : 0.0F;
 			boolean flying = !open && i == picked;
 			if (flying) {
 				// the picked arrow flies to the icon beside the hotbar
@@ -178,14 +203,14 @@ public final class ArrowWheel {
 				x = Mth.lerp(t, x, tx);
 				y = Mth.lerp(t, y, ty);
 			}
-			float scale = (on ? 1.6F : 1.15F) * (flying ? Mth.lerp(1.0F - show, 1.0F, 0.7F) : show);
+			float scale = Mth.lerp(g, 1.15F, 1.6F) * (flying ? Mth.lerp(1.0F - show, 1.0F, 0.7F) : show);
 			if (scale < 0.05F) {
 				continue;
 			}
 			int box = Math.round(12 * scale);
-			graphics.fill(Math.round(x) - box, Math.round(y) - box, Math.round(x) + box, Math.round(y) + box, alpha(on ? 0xB0FFFFFF : 0x90000000, flying ? 1.0F : show));
-			if (on) {
-				graphics.fill(Math.round(x) - box + 1, Math.round(y) - box + 1, Math.round(x) + box - 1, Math.round(y) + box - 1, alpha(0xC0203040, flying ? 1.0F : show));
+			graphics.fill(Math.round(x) - box, Math.round(y) - box, Math.round(x) + box, Math.round(y) + box, alpha(mix(0x90000000, 0xB0FFFFFF, g), flying ? 1.0F : show));
+			if (g > 0.02F) {
+				graphics.fill(Math.round(x) - box + 1, Math.round(y) - box + 1, Math.round(x) + box - 1, Math.round(y) + box - 1, alpha(0xC0203040, (flying ? 1.0F : show) * g));
 			}
 			graphics.pose().pushMatrix();
 			graphics.pose().translate(x, y);
