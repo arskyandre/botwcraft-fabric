@@ -23,6 +23,7 @@ public final class BotwCraft implements ModInitializer {
 		BotwCombat.init();
 		dev.botwcraft.rune.BotwRunes.init();
 		dev.botwcraft.item.BotwItems.init();
+		dev.botwcraft.item.BotwPouchMenu.init();
 		dev.botwcraft.net.BotwNet.init();
 		dev.botwcraft.world.BotwDig.init();
 		ServerLifecycleEvents.SERVER_STARTED.register(BotwCraft::configureServer);

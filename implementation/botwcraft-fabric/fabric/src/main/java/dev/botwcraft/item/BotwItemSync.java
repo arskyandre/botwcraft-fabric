@@ -246,6 +246,26 @@ public final class BotwItemSync {
 		return given;
 	}
 
+	/** The pouch screen's click: up to n of what waits in the pouch leave it for the cursor; how many (the caller makes the stack). */
+	public static int outOfPouch(String name, int n) {
+		if (!based) {
+			return 0;
+		}
+		int k = Math.min(n, waiting(name));
+		carried.merge(name, k, Integer::sum);
+		return k;
+	}
+
+	/** The pouch screen's shift-click on a stack of the inventory: up to n go back to the pouch; how many (the caller shrinks the stack). */
+	public static int intoPouch(String name, int n) {
+		if (!based) {
+			return 0;
+		}
+		int k = Math.max(0, Math.min(n, carried.getOrDefault(name, 0) - mcOnly.getOrDefault(name, 0)));
+		carried.merge(name, -k, Integer::sum);
+		return k;
+	}
+
 	/** The pouch screen (and /pouch put): n of the player's stacks of the game's thing go back to wait in the pouch; how many went. */
 	public static int toPouch(ServerPlayer player, String name, int n) {
 		if (!based) {

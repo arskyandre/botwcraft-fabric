@@ -86,13 +86,17 @@ def main():
                 for name in ('alex','ari','efe','kai','makena','noor','steve','sunny','zuri'):
                     target=pack/'assets/minecraft/textures/entity/player'/model/(name+'.png');target.parent.mkdir(parents=True,exist_ok=True)
                     if not target.exists() or target.read_bytes()!=skin.read_bytes():target.write_bytes(skin.read_bytes())
+        # The game's item icons for the mod's botw_item, made from the player's copy of the game (item_icons.py).
+        import item_icons
+        icons=item_icons.ensure() is not None
         for n,line in enumerate(lines):
             for key in ('resourcePacks:','incompatibleResourcePacks:'):
                 if not line.startswith(key):continue
-                try:packs=[x for x in json.loads(line[len(key):]) if x!='file/lab-skin']
+                try:packs=[x for x in json.loads(line[len(key):]) if x not in ('file/lab-skin','file/botw-icons')]
                 except ValueError:packs=[]
                 # Only the list of chosen packs: a pack that is also in the other list is left out by the game for that start (route-324).
                 if wanted and key=='resourcePacks:':packs=(packs or ['vanilla'])+['file/lab-skin']
+                if icons and key=='resourcePacks:':packs=(packs or ['vanilla'])+['file/botw-icons']
                 lines[n]=key+json.dumps(packs,separators=(',',':'))
         options.write_text('\n'.join(lines)+'\n',encoding='utf-8')
     # The player's name. An offline client takes its default skin, and with it the model of the arms (classic or slim),

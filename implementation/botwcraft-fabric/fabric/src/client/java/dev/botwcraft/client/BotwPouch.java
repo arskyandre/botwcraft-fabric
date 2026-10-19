@@ -78,6 +78,16 @@ public final class BotwPouch {
 					return 1;
 				})
 				.then(change("add", Proto.POUCH_ADD))
+				.then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("open").executes(x -> {
+					Minecraft minecraft = Minecraft.getInstance();
+					minecraft.execute(() -> BotwPouchScreens.open(minecraft));
+					return 1;
+				}).then(net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument("tab", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 6)).executes(x -> {
+					Minecraft minecraft = Minecraft.getInstance();
+					int tab = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(x, "tab");
+					minecraft.execute(() -> BotwPouchScreens.open(minecraft, tab));
+					return 1;
+				})))
 				.then(move("take", true))
 				.then(move("put", false))
 				.then(change("remove", Proto.POUCH_REMOVE)));
