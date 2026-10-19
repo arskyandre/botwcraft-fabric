@@ -188,6 +188,9 @@ public final class BotwCombat {
 	 * BOTW hit the player. Runs on the server thread. {@code kind} is a Proto.HURT_* value and
 	 * {@code botwDamage} is what BOTW would have taken off the player's health.
 	 */
+	/** How long a raised shield of the game's takes to be up in the game too (Link's guard), in ticks. */
+	private static final int GUARD_UP_TICKS = 6;
+
 	public static void hurtPlayer(ServerPlayer player, int kind, float botwDamage, int attackerFormId, int flags) {
 		if (!player.isAlive() || botwDamage <= 0.0F) {
 			return;
@@ -207,9 +210,10 @@ public final class BotwCombat {
 			default -> sources.generic();
 		};
 		float damage = botwDamage / BOTW_TO_MC_DAMAGE;
-		if (dev.botwcraft.item.BotwGear.guarding(player)) {
+		if (dev.botwcraft.item.BotwGear.guarding(player) && player.getTicksUsingItem() >= GUARD_UP_TICKS) {
 			// Report 88, step 13: Link guarded with the game's shield, and the game still let this hit through (from
-			// behind, too strong, a guard break): Minecraft's shield does not take it away again.
+			// behind, too strong, a guard break): Minecraft's shield does not take it away again. In the raise's first
+			// moments Link's shield is not up in the game yet (route-472: hits 0.1 s after a raise): Minecraft's blocks.
 			player.stopUsingItem();
 		}
 		float healthBefore = player.getHealth();

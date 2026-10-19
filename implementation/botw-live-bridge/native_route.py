@@ -2280,6 +2280,8 @@ def keys_plan(out, keeper):
                 _, which, seconds = (word + ':0.15').split(':')[:3]; code = 3 if which == 'right' else 1; i.button(code, True); time.sleep(float(seconds)); i.button(code, False); time.sleep(.4)
             elif word in ('mid:down', 'mid:up'):   # the mouse wheel's button held (mid:down) until mid:up (the arrow wheel)
                 i.button(2, word == 'mid:down'); time.sleep(.1)
+            elif word in ('right:down', 'right:up'):   # the right button held (a shield raised) until right:up
+                i.button(3, word == 'right:down'); time.sleep(.1)
             elif word.startswith('wheel:'):   # wheel:NOTCHES (up is more), one notch at a time
                 notches = int(word[6:])
                 for _ in range(abs(notches)): i.wheel(120 if notches > 0 else -120); time.sleep(.08)

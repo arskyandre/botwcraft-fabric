@@ -108,6 +108,13 @@ static bool gear(const char* name,int value){
     if(fresh){spawn::gearAsk(name,value>0?value:it.value);strncpy(geared[k],name,63);geared[k][63]=0;gearedValue[k]=value;}
     return true;
 }
+// After the game put a new bow or shield on Link (spawn.h): the game wrote the last one's life into the equipped item of
+// that type, which is already the new one (route-472: a bow of 2000 became 1600); its own value again.
+static void settle(const char* name,int value){
+    uint32_t at=find(name,value);Item it;if(!at||!item(at,it)||!it.equipped||it.value==value)return;
+    setValue(at,name,value);
+    event("{\"event\":\"pouch_change\",\"state\":\"gear-value-kept\",\"name\":\"%s\",\"game_wrote\":%d,\"value\":%d}",name,it.value,value);
+}
 static int valueOf(uint32_t at,const char* name){Item it;return item(at,it)&&!strncmp(it.name,name,64)?it.value:-1;}
 static std::atomic<uint32_t> doneSerial{0};
 // Report 88, step 11: the things named for the pot so far (kPouchCookThing), cooked by kPouchCook.

@@ -283,10 +283,11 @@ static void result(CPU* c){
     if(current.pouch){pouch::done(current.pouchSerial);event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"name\":\"%s\",\"value\":%d}",current.pouch==1?"added":"removed",current.name,current.pouchValue);return;}
     if(current.hold){handed=holding;event("{\"event\":\"actor_spawn\",\"state\":\"handed-to-the-player\",\"name\":\"%s\",\"slot\":%d,\"answer\":%u}",current.name,current.slot,c->gpr[3]);return;}
     if(current.cookCount){event("{\"event\":\"pouch_change\",\"state\":\"%s\",\"first\":\"%s\",\"things\":%d}",yes?"cooked":"not-cooked",current.cook[0],current.cookCount);pouch::done(current.pouchSerial);return;}
+    if(current.takeSlot>=kTakeAnyWeapon&&current.gearValue>0){pouch::settle(current.name,current.gearValue);return;}
     if(current.takeSlot){event("{\"event\":\"actor_spawn\",\"state\":\"armor-to-be-worn\",\"name\":\"%s\",\"slot\":%d}",current.name,current.takeSlot);return;}
     if(current.gear){
         event("{\"event\":\"actor_spawn\",\"state\":\"gear-asked\",\"name\":\"%s\",\"value\":%d,\"r3\":%u}",current.name,current.gearValue,c->gpr[3]);
-        Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=kTakeAnyWeapon;take.since=GetTickCount64();ask(take);return;}
+        Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=kTakeAnyWeapon;take.gearValue=current.gearValue;take.since=GetTickCount64();ask(take);return;}
     if(current.armorSlot){
         event("{\"event\":\"actor_spawn\",\"state\":\"armor-asked\",\"name\":\"%s\",\"slot\":%d,\"value\":%d,\"r3\":%u}",current.name,current.armorSlot,current.armorValue,c->gpr[3]);
         Request take{};take.remove=-1;memcpy(take.name,current.name,kNameBytes);take.takeSlot=current.armorSlot;take.since=GetTickCount64();ask(take);return;}

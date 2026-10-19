@@ -25,6 +25,8 @@ public final class BotwGear {
 	private static final boolean[] between = new boolean[2];
 	/** When it was last asked again (the game had not equipped it: it was not in the pouch yet, a stack just made). */
 	private static final long[] askedAt = new long[2];
+	/** When another one was last sent: the game's values right after are not wear (route-472: a bow took another's life). */
+	private static final long[] sentAt = new long[2];
 
 	/** The hand holding a bow (kind 0) or a shield (kind 1) of the game's, or null. */
 	public static InteractionHand handOf(Player player, int kind) {
@@ -94,6 +96,9 @@ public final class BotwGear {
 			send(kind, name, value);
 			return;
 		}
+		if (now - sentAt[kind] < 1500) {
+			return;
+		}
 		if (equipped != null && equipped.value() != lastPouch[kind]) {
 			lastPouch[kind] = equipped.value(); // the game's wear: to the stack
 			if (lastPouch[kind] > 0 && lastPouch[kind] != value) {
@@ -109,6 +114,7 @@ public final class BotwGear {
 	private static boolean send(int kind, String name, int value) {
 		int serial = BotwLink.pushPouchRequest(Proto.POUCH_GEAR, name.isEmpty() ? (kind == 0 ? Proto.POUCH_BOW : Proto.POUCH_SHIELD) : value, name);
 		if (serial != 0) {
+			sentAt[kind] = System.currentTimeMillis();
 			BotwCraft.LOG.info("[BotwGear] Link's {}: {} ({})", kind == 0 ? "bow" : "shield", name.isEmpty() ? "none" : name, value);
 		}
 		return serial != 0;

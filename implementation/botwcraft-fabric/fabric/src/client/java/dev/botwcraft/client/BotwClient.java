@@ -410,7 +410,10 @@ public final class BotwClient {
 				flags |= Proto.MC_CLIMBING;
 			}
 			if (dev.botwcraft.item.BotwGear.guarding(player)) {
-				flags |= Proto.MC_GUARD; // report 88, step 13: Link guards (and parries, just raised) by the game's own rules
+				flags |= Proto.MC_GUARD; // report 88, step 13: Link guards by the game's own rules
+				if (ShieldParry.pressed()) {
+					flags |= Proto.MC_PARRY; // a click while the shield is up: the game's parry
+				}
 			}
 			// BOTW bridge: the game's own hearts show this (report 63).
 			mc.health = player.isDeadOrDying() ? 0.0F : player.getHealth();

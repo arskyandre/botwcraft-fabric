@@ -56,6 +56,7 @@ public final class BotwCraftClient implements ClientModInitializer {
 			net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.HOTBAR,
 			net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.botwcraft.BotwCraft.MOD_ID, "arrow_wheel"), ArrowWheel::extract);
 		ArrowWheel.init();
+		ShieldParry.init();
 		// Multiplayer testing on one PC: BOTWCRAFT_LAN_PORT opens the world to LAN on that port as soon
 		// as it's loaded, and BOTWCRAFT_LAN_OFFLINE lets offline (dev) clients join it.
 		net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> {

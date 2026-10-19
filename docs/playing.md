@@ -34,7 +34,7 @@ hotbar, the inventory, attack and use.
 | Backspace | the game's B button |
 | Arrow keys | the game's D-pad |
 | Mouse wheel button, held | the arrow wheel: point at a kind of arrow with the mouse, let go to pick it (a short click is Minecraft's pick block) |
-| Right mouse button, with a BOTW shield | Link guards with it; raised just before a hit, it is the game's parry |
+| Right mouse button, with a BOTW shield | Link guards with it; a left click while it is up is the game's parry (ZL and A) |
 
 While a screen or an event of the game is up, these keys also work: Q / E = L / R, Z / C = right stick left / right,
 X = X, Y = Y, Tab = Plus, M = Minus.

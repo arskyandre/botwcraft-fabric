@@ -242,6 +242,7 @@ public final class Proto {
 	public static final int MC_CLIMBING = 1 << 8; // BOTW bridge (version 20): going up a wall of the game's: this costs its stamina
 	public static final int MC_POINTER = 1 << 9; // BOTW bridge: the arrow wheel is open: the mouse moves its pointer, not the look
 	public static final int MC_GUARD = 1 << 10; // BOTW bridge (report 88, step 13): a shield of the game's is raised: Link guards
+	public static final int MC_PARRY = 1 << 11; // and a click while it is up: the game's parry, for 150 ms
 
 	// Overlay
 	public static final long OC_STATE = 0x00;

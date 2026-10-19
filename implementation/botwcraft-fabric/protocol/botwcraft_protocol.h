@@ -110,7 +110,8 @@ namespace botwcraft::proto
 		kMcFlying = 1u << 7,
 		kMcClimbing = 1u << 8,    // BOTW bridge (version 20): going up a wall of the game's: this costs its stamina
 		kMcPointer = 1u << 9,     // BOTW bridge: the arrow wheel is open: the mouse moves its pointer (cursor input), not the look
-		kMcGuard = 1u << 10,      // BOTW bridge (report 88, step 13): a shield of the game's is raised: Link guards (ZL), and parries if it was just raised
+		kMcGuard = 1u << 10,      // BOTW bridge (report 88, step 13): a shield of the game's is raised: Link guards (ZL)
+		kMcParry = 1u << 11,      // and a click while it is up: the game's parry (A), for 150 ms
 	};
 
 	struct McState
