@@ -19,6 +19,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.SimpleContainerData;
@@ -58,6 +59,40 @@ public final class BotwPouchMenu extends ChestMenu {
 		this.pouch = pouch;
 		this.data = data;
 		addDataSlots(data);
+		for (int i = 0; i < SLOTS; i++) {
+			Slot old = slots.get(i);
+			Slot place = new PouchSlot(container, i, old.x, old.y);
+			place.index = i;
+			slots.set(i, place);
+		}
+	}
+
+	/**
+	 * A place of the pouch. Minecraft's slots take anything by default, and the pouch keeps nothing put in it (the
+	 * user's test, 2026-10-18: planks put there were lost). Here only the game's things go in, into an empty place,
+	 * and they go back to wait in the pouch; what the pouch does not take stays on the cursor.
+	 */
+	static final class PouchSlot extends Slot {
+		PouchSlot(Container container, int index, int x, int y) {
+			super(container, index, x, y);
+		}
+
+		@Override
+		public boolean mayPlace(ItemStack stack) {
+			return !hasItem() && BotwMatches.botwName(stack) != null;
+		}
+
+		@Override
+		public ItemStack safeInsert(ItemStack stack, int n) {
+			if (!(container instanceof PouchContainer pouch) || stack.isEmpty() || !mayPlace(stack)) {
+				return stack;
+			}
+			int moved = BotwItemSync.intoPouch(BotwMatches.botwName(stack), Math.min(n, stack.getCount()));
+			stack.shrink(moved);
+			pouch.refreshed = 0;
+			pouch.refresh();
+			return stack;
+		}
 	}
 
 	public static void init() {
@@ -116,6 +151,39 @@ public final class BotwPouchMenu extends ChestMenu {
 			pouch.refresh();
 		}
 		super.broadcastChanges();
+	}
+
+	/**
+	 * A number key on a place of the pouch, and the middle click. Minecraft's own would copy the place's stack (the
+	 * display's, not taken from the pouch) into the hotbar: here a number key takes from the pouch into an empty
+	 * hotbar place, or puts the hotbar's stack of the game's thing back into an empty place of the pouch.
+	 */
+	@Override
+	public void clicked(int slotId, int button, ContainerInput input, Player player) {
+		if (slotId >= 0 && slotId < SLOTS && (input == ContainerInput.SWAP || input == ContainerInput.CLONE)) {
+			if (input == ContainerInput.SWAP && pouch != null && player instanceof ServerPlayer && (button >= 0 && button < 9 || button == 40)) {
+				Inventory inventory = player.getInventory();
+				ItemStack held = inventory.getItem(button);
+				Entry entry = pouch.entry(slotId);
+				if (held.isEmpty() && entry != null && entry.counted) {
+					int k = BotwItemSync.outOfPouch(entry.name, mostOf(entry.name));
+					if (k > 0) {
+						inventory.setItem(button, BotwMatches.stack(entry.name, k));
+					}
+				} else if (!held.isEmpty() && entry == null && BotwMatches.botwName(held) != null) {
+					held.shrink(BotwItemSync.intoPouch(BotwMatches.botwName(held), held.getCount()));
+				}
+				pouch.refreshed = 0;
+				pouch.refresh();
+			}
+			return;
+		}
+		super.clicked(slotId, button, input, player);
+	}
+
+	/** The most of the game's thing one Minecraft stack holds (16 eggs, 64 logs). */
+	static int mostOf(String name) {
+		return BotwMatches.stack(name, 1).getMaxStackSize();
 	}
 
 	@Override
@@ -251,7 +319,7 @@ public final class BotwPouchMenu extends ChestMenu {
 			if (e == null || !e.counted) {
 				return ItemStack.EMPTY;
 			}
-			int k = BotwItemSync.outOfPouch(e.name, Math.min(n, 64));
+			int k = BotwItemSync.outOfPouch(e.name, Math.min(n, mostOf(e.name)));
 			refreshed = 0;
 			refresh();
 			return k > 0 ? BotwMatches.stack(e.name, k) : ItemStack.EMPTY;
@@ -262,9 +330,20 @@ public final class BotwPouchMenu extends ChestMenu {
 			return ItemStack.EMPTY;
 		}
 
+		/** A stack put into a place by a number key or by spreading: what the pouch takes goes back to it, the rest to the player. */
 		@Override
 		public void setItem(int slot, ItemStack stack) {
-			// Nothing is put into a place of the pouch (canPlaceItem); shift-click puts things back.
+			String name = BotwMatches.botwName(stack);
+			if (name == null) {
+				return; // the display's own stacks, and nothing (a take)
+			}
+			ItemStack rest = stack.copy();
+			rest.shrink(BotwItemSync.intoPouch(name, rest.getCount()));
+			if (!rest.isEmpty() && !player.getInventory().add(rest)) {
+				player.drop(rest, false, net.minecraft.util.Prediction.SERVER_ONLY);
+			}
+			refreshed = 0;
+			refresh();
 		}
 
 		@Override
