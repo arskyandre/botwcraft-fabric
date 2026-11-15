@@ -185,13 +185,14 @@ static bool bonesPose(float shrink,PartPose parts[7],float what[17]){
     return true;
 }
 // The standing body, posed, takes the avatar's place and is made as tall as Link (shrunk
-// to Link's height). The IPC worker, at every poll; rebuilt at most every 15 ms. lab/scene-height.txt: Link's height
+// to Link's height). The IPC worker, at every poll; rebuilt once a game frame (it was at most every 15 ms of
+// GetTickCount64, whose 15.6 ms steps let it fall behind at 60 FPS). lab/scene-height.txt: Link's height
 // in the game's units (1.7). lab/scene-bones.txt 0: the body only stands, turned as Link's actor is.
 static void scenePose(){
     static uint64_t built=0,read=0;static float height=1.7f;static bool follow=true;uint64_t now=GetTickCount64();
     if(!scenePresent.load()){sceneSlateHeld=false;if(sceneBody){sceneBody=false;working.avatar.reset();working.version=++serial;publish();}return;}
     if(!standingBody){static uint64_t told=0;if(now-told>=1000){told=now;event("{\"event\":\"scene_body\",\"vertices\":0,\"refused\":\"no_standing_body\"}");}return;}
-    if(now-built<15)return;
+    {static uint64_t frame=~0ull;const uint64_t f=framePace::frames.load();if(f==frame&&now-built<34)return;frame=f;}
     if(now-read>=1000){read=now;float h=1.7f;std::ifstream(directory+"/scene-height.txt")>>h;height=std::isfinite(h)?std::clamp(h,.5f,4.f):1.7f;int on=1;std::ifstream(directory+"/scene-bones.txt")>>on;follow=on!=0;}
     // What stops the body from being drawn is said once a second (route-311: the opening scene had no body and no line).
     static uint64_t refusedAt=0;auto refuse=[&](const char* why,int code){sceneSlateHeld=false;if(now-refusedAt>=1000){refusedAt=now;event("{\"event\":\"scene_body\",\"vertices\":0,\"refused\":\"%s\",\"why\":%d,\"actor\":%u,\"identity\":%u,\"memory\":%d}",why,code,body::player.load(),body::identityActor.load(),int(body::base!=nullptr));}};

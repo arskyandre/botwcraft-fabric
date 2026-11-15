@@ -125,6 +125,26 @@ constexpr int kDefaultBudgetMs=25,kBlanksPerFrame=2;
 constexpr double kBlankMs=1000/59.94,kFlipPeriodMs=kBlanksPerFrame*kBlankMs,kTimerTicksPerMs=62156.25; // OSTime ticks: bus clock / 4
 static std::atomic<int> budgetMs{kDefaultBudgetMs};
 static std::atomic<uint64_t> frames{0},early{0},held{0};
+// Set as each game frame begins: the bridge's worker wakes for it (a scene's Steve is posed once a frame, at any rate).
+static const HANDLE frameBegan=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+// lab/frame-rate.txt (session.py writes it from FPS++'s limit): 0 the paces above, one frame per kBlanksPerFrame
+// blanks; N frames begin at most N a second, by the clock, and never wait for a blank. FPS++ above 30 FPS turns the
+// game's vsync off and limits the rate by the clock inside the wait this replaces; waiting for a blank there instead
+// (route-486/487 at 60) let a frame that missed 16.7 ms by a little wait for the next blank, 40 to 45 FPS.
+static std::atomic<int> rate{0};
+static int64_t rateDue=0,rateWaitFrom=0;
+// The rate's pace. False: not in that mode.
+static bool paceByRate(uint32_t swaps,uint32_t flips,int64_t now,int64_t hz,uint32_t& action,uint32_t& ticks){
+    const int r=rate.load();if(r<=0)return false;
+    const int64_t period=hz/r;
+    if(!rateWaitFrom)rateWaitFrom=now;
+    // The last frame not yet shown: ask again shortly (not at a blank), for at most a frame's time.
+    if(int32_t(swaps-flips)>0&&(now-rateWaitFrom)<period){action=2;ticks=uint32_t(kTimerTicksPerMs/2);return true;}
+    if(now<rateDue-hz/2000){action=2;ticks=uint32_t(double(rateDue-now)*1000/hz*kTimerTicksPerMs);return true;}
+    // Begin. The next frame is due a period after this one was; after a frame that ran long, a period after now
+    // (no burst of frames to catch up).
+    rateDue=now-rateDue<period?rateDue+period:now+period;rateWaitFrom=0;action=0;ticks=0;return true;
+}
 // The game's main thread only.
 static uint32_t waits=0,flipAtBoundary=0;static bool slept=false;static int64_t boundary=0;
 static void pace(CPU* c){
@@ -132,6 +152,10 @@ static void pace(CPU* c){
     static const int64_t hz=[]{LARGE_INTEGER f;QueryPerformanceFrequency(&f);return f.QuadPart;}();
     LARGE_INTEGER now;QueryPerformanceCounter(&now);
     if(!waits&&!slept)frameMarks::mark(frameMarks::kWait);
+    if(paceByRate(swaps,flips,now.QuadPart,hz,action,ticks)){
+        if(!action){waits=0;slept=false;++frames;frameMarks::mark(frameMarks::kStart);SetEvent(frameBegan);}
+        c->gpr[3]=action;c->gpr[4]=ticks;return;
+    }
     if(int32_t(swaps-flips)>0)action=1;
     else if(!waits&&!slept){
         action=1; // the native loop waits once before it looks
@@ -149,13 +173,13 @@ static void pace(CPU* c){
         }
     }
     if(action==1)++waits;
-    if(!action){waits=0;slept=false;++frames;frameMarks::mark(frameMarks::kStart);}
+    if(!action){waits=0;slept=false;++frames;frameMarks::mark(frameMarks::kStart);SetEvent(frameBegan);}
     c->gpr[3]=action;c->gpr[4]=ticks;
 }
 // Before the game reads the blank counter for its present. r3: 0 go on, 2 sleep r4 timer ticks and ask again.
 static void swap(CPU* c){
     c->ip=c->spr.lr;c->gpr[3]=0;c->gpr[4]=0;
-    if(budgetMs.load()<=0||!boundary)return;
+    if(budgetMs.load()<=0||!boundary||rate.load()>0)return;
     static const int64_t hz=[]{LARGE_INTEGER f;QueryPerformanceFrequency(&f);return f.QuadPart;}();
     LARGE_INTEGER now;QueryPerformanceCounter(&now);double since=double(now.QuadPart-boundary)*1000/hz;
     // The last blank before the one this frame is due at, plus a margin for the boundary's own lateness.
@@ -621,6 +645,7 @@ static DWORD WINAPI worker(void*) {
         std::ifstream observer(directory+"/observer.txt");int full=0;if(observer>>full){fullEvidence.store(full==1);quietTrace.store(full==2);}observer.close();
         {int timeline=0;std::ifstream(directory+"/frame-timeline.txt")>>timeline;frameMarks::enabled.store(timeline==1);}
         {int budget=framePace::kDefaultBudgetMs;std::ifstream(directory+"/frame-pace.txt")>>budget;framePace::budgetMs.store(std::clamp(budget,0,32));}
+        {int r=0;std::ifstream(directory+"/frame-rate.txt")>>r;framePace::rate.store(std::clamp(r,0,360));}
         {uint32_t start=0;int whole=0;std::ifstream(directory+"/frame-start.txt")>>start;std::ifstream(directory+"/marker-whole.txt")>>whole;frameStart.store(start);markerWhole.store(whole==1);}
         {int pieces=1;std::ifstream(directory+"/convex-pieces.txt")>>pieces;nativeShapes::convexPieces.store(pieces!=0);}
         {int filters=1;std::ifstream(directory+"/child-filters.txt")>>filters;nativeShapes::childFilters.store(filters!=0);}
@@ -727,7 +752,8 @@ static DWORD WINAPI worker(void*) {
         }
         // The next region is asked for as soon as a harvest has ended, so that one is read in every
         // game frame (a fixed 20 ms sleep left a third of the frames without a request: 24 reads/s, route-60).
-        WaitForSingleObject(nativeShapes::harvested,20);
+        // Also at the start of every game frame: at 60 FPS the harvests alone woke it about 50 times a second.
+        {const HANDLE wake[2]={nativeShapes::harvested,framePace::frameBegan};WaitForMultipleObjects(2,wake,FALSE,20);}
     }
 }
 

@@ -270,8 +270,12 @@ int main(int argc,char** argv){
         assert(kind(candidate(0x1040DA74,16,500))==Kind::Compound&&kind(candidate(0x1040D2E8,17,250))==Kind::Mesh);
         assert(kind(candidate(0x10322224,12,9000))==Kind::Height);
         assert(kind(candidate(0x104033A8,5,2))==Kind::Fallback&&kind(candidate(0x10403108,10,2))==Kind::Fallback&&kind(candidate(0x10405EA8,0,2))==Kind::Fallback);
-        assert(kind(candidate(0x10402F18,11,64*1.3f))==Kind::Fallback&&kind(candidate(0x10402F18,11,64*1.3f+1))==Kind::Unsupported); // SkyCraft 64-block limit
-        assert(kind(candidate(0x10400000,28,2))==Kind::Unsupported&&policy.unsupported==2&&policy.fallbacks==4);
+        // SkyCraft's 64-block limit holds for a box standing in; a larger shape is a fallback only through its exact
+        // pieces (oversize: unsupported again when they cannot be read), and an exact box (0x10400CA8, type 3) keeps it.
+        {auto big=candidate(0x10402F18,11,64*1.3f+1);nativeShapes::classify(policy,big);
+         assert(kind(candidate(0x10402F18,11,64*1.3f))==Kind::Fallback&&big.kind==Kind::Fallback&&big.oversize);}
+        assert(kind(candidate(0x10400CA8,3,64*1.3f+1))==Kind::Unsupported);
+        assert(kind(candidate(0x10400000,28,2))==Kind::Unsupported&&policy.unsupported==2&&policy.fallbacks==5);
         assert(nativeShapes::treeCalls(0x1040D2E8).query==0x040F3EC8&&nativeShapes::treeCalls(0x1040D2E8).child==0x040EF924&&!nativeShapes::treeCalls(0x104033A8).query);
         // Bounds pass: excluded player body is skipped (no getAabb call, not
         // unsupported); included bodies dispatch through their own vtable.

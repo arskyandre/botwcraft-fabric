@@ -110,6 +110,7 @@ struct Candidate {
     Block shapeBytes,transform;
     float lo[3]{},hi[3]{};
     bool bounded=false,overlap=false,included=false;
+    bool oversize=false;  // larger than fallbackEligible's box allows: only its exact pieces may stand for it
     Kind kind=Kind::Excluded;
     uint64_t signature=0; // rootSignature(); zero: read every time
     bool reused=false;    // known to the request under this signature: not queried
@@ -438,6 +439,10 @@ static void classify(Snapshot& s,Candidate& c){
     if(treeCalls(c.vtable).query){c.kind=c.vtable==0x1040D2E8?Kind::Mesh:Kind::Compound;++s.meshRoots;}
     else if(c.vtable==0x1032214C||c.vtable==0x10322224)c.kind=Kind::Height;
     else if(fallbackType(type)&&fallbackEligible(c)){c.kind=Kind::Fallback;++s.fallbacks;}
+    // The limit is for a box standing in for a shape. Read piece by piece a shape is exact at any size: the four
+    // AirWalls of the Great Plateau's tower, hulls 77 blocks tall around its top, left that region unknown for
+    // good, and Steve held there (route-491 and route-492). Without its pieces it stays unsupported (harvest).
+    else if(fallbackType(type)&&convexPieces.load()&&!(c.vtable==0x10400CA8&&type==3)){c.kind=Kind::Fallback;c.oversize=true;++s.fallbacks;}
     else{c.kind=Kind::Unsupported;++s.unsupported;}
 }
 // ---- Convex pieces (the harvest's side) -------------------------------------------------------------------
@@ -739,6 +744,7 @@ static void boundsResult(CPU* c){
     // One exact box keeps its own path (orientedBox); every other body of pieces is read piece by piece.
     if(candidate.kind==Kind::Fallback&&convexPieces.load()&&!(candidate.vtable==0x10400CA8&&candidate.shapeBytes.bytes[8]==3))
         candidate.pieces=worldPieces(pending,candidate.body,candidate.shape,candidate.transform,candidate.lo,candidate.hi);
+    if(candidate.oversize&&!candidate.pieces){candidate.kind=Kind::Unsupported;--pending.fallbacks;++pending.unsupported;}
     // Keep raw examples only for intersecting bodies. Inventory bytes are owned
     // separately and do not consume the old diagnostic block budget.
     copy(pending,candidate.body,0x80);copy(pending,candidate.shape,0x100);copy(pending,candidate.transform.address,64);

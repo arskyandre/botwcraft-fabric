@@ -65,6 +65,22 @@ def packs(settings,data,lab,play):
     E.SubElement(chosen,'category').text='Resolution';E.SubElement(chosen,'preset').text=preset
     return {'preset':preset,'rules_sha256':hashlib.sha256(rules.read_bytes()).hexdigest()}
 
+FPS_PLUS='graphicPacks/downloadedGraphicPacks/BreathOfTheWild/Mods/FPS++/rules.txt'
+
+def frame_rate(settings):
+    """The frame rate the bridge paces to (lab/frame-rate.txt): FPS++'s limit when that pack is on and above 30, else
+    0, the bridge's own pace of one frame every two blanks. FPS++ turns the game's vsync off above 30 and limits the
+    rate inside the wait that the bridge replaces, so the bridge keeps that limit itself."""
+    block=settings.find('GraphicPack')
+    for entry in [] if block is None else block:
+        if entry.get('filename')!=FPS_PLUS or entry.get('disabled')=='true':continue
+        chosen={p.findtext('category'):p.findtext('preset') or '' for p in entry.findall('Preset')}
+        # Normal Settings (FPS++'s default) has the "FPS Limit" choice, Advanced Settings "Framerate Limit".
+        limit=chosen.get('Framerate Limit' if chosen.get('Mode')=='Advanced Settings' else 'FPS Limit','60FPS Limit (Default)')
+        number=''.join(ch for ch in limit.split('FPS')[0] if ch.isdigit())
+        return int(number) if number and int(number)>30 else 0
+    return 0
+
 def put(settings,path,value):
     node=settings.find(path)
     if node is not None:node.text=value
@@ -104,6 +120,7 @@ def main():
     shutil.copy2(data/'settings.xml',BEFORE);ACTIVE.write_text('1')
     settings=E.parse(data/'settings.xml')
     graphics=packs(settings,data,lab,not a.private_saves) if not a.no_probe else {'preset':'unchanged'}
+    graphics['frame_rate']=frame_rate(settings);(lab/'frame-rate.txt').write_text(str(graphics['frame_rate']))
     # A background run opens on the secondary display, not maximized (rig.py lays it out without
     # bringing it to the front) and silent; a play session opens as before, with its volume back.
     import rig
