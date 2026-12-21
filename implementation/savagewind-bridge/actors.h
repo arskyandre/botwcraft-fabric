@@ -86,11 +86,36 @@ static bool nearest(uint32_t& id, char* name) {
 struct Manager {uint64_t table, a, b, actor, callbacks[2]; int32_t f30, f34; uint64_t table2; int32_t f40, damage, impact, least, type, rank, flags, kind, reaction;};
 static_assert(offsetof(Manager, f40) == 0x40 && offsetof(Manager, reaction) == 0x60);
 constexpr float kToGame = 3;   // the game's life for a point of Minecraft's damage
-struct Blow {uint32_t id; int amount; bool fire; uint64_t since;}; static std::vector<Blow> blows;
+struct Blow {uint32_t id; int amount; bool fire; uint64_t since; bool placed = false; float place[3]{}, push[3]{}; bool strong = false; int type = -1, impact = -1, rank = -1; float power = -1; uint32_t bits = 0x10;};
+static std::vector<Blow> blows;
+// Where the last click met a creature, from its place: the blow itself comes a tick or two later, without one.
+struct Click {uint32_t id = 0; float from[3]{}; uint64_t at = 0;}; static Click click;
+static void clicked(const p::McEvent& e) {
+    std::lock_guard g(lock); auto t = std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == e.formId;}); if (t == tracked.end()) return;
+    const float y = control::yaw / 57.29578f, x = control::pitch / 57.29578f, look[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)};
+    float at[3]{float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2))};
+    // The stand-in is a box and the body in it is slimmer: on along the look, to just before the body's middle.
+    const float flat = look[0] * look[0] + look[2] * look[2]; float on = flat > .01f ? ((t->body[0] - at[0]) * look[0] + (t->body[2] - at[2]) * look[2]) / flat : 0; on = std::clamp(on - t->width * .25f, 0.f, t->width);
+    click.id = t->id; click.at = GetTickCount64(); for (int k = 0; k < 3; k++) click.from[k] = at[k] + look[k] * on - t->at[k];
+}
 static void struck(const p::McEvent& e) {
     std::lock_guard g(lock); auto t = std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == e.formId;}); const int amount = std::max(1, int(std::lround(e.a * kToGame)));
     const bool good = t != tracked.end() && t->kind != kPerson && t->kind != kThing && e.a > 0;   // people are not struck, as Link cannot either
-    note("{\"event\":\"struck\",\"id\":%u,\"name\":\"%s\",\"damage\":%.2f,\"amount\":%d,\"taken\":%d}", e.formId, t != tracked.end() ? t->name : "", e.a, amount, good); if (good && blows.size() < 64) blows.push_back({e.formId, amount, bool(e.flags & p::kHitFire), GetTickCount64()});
+    note("{\"event\":\"struck\",\"id\":%u,\"name\":\"%s\",\"damage\":%.2f,\"amount\":%d,\"taken\":%d,\"flags\":%u,\"push\":%.2f}", e.formId, t != tracked.end() ? t->name : "", e.a, amount, good, e.flags, e.d); if (!good || blows.size() >= 64) return;
+    Blow b{e.formId, amount, bool(e.flags & p::kHitFire), GetTickCount64()}; b.placed = true;
+    if (click.id == e.formId && b.since - click.at < 400 && !(e.flags & p::kHitProjectile)) std::copy_n(click.from, 3, b.place);
+    else for (int k = 0; k < 3; k++) b.place[k] = t->body[k] - t->at[k] + (k == 1 ? t->height * .55f : 0);   // no click of its own: the middle
+    b.push[0] = e.b; b.push[2] = e.c; b.strong = (e.flags & p::kHitCritical) || e.d > .45f;   // Minecraft's strong blows: out of a fall, or out of a sprint
+    blows.push_back(b);
+}
+// lab/input.txt "blow <id> <life> <type> <impact> <rank> <power> <bits, hex>": a blow with these numbers, for tests; -1: as usual.
+static void asked(std::istream& in) {
+    Blow b{}; std::string bits; in >> b.id >> b.amount >> b.type >> b.impact >> b.rank >> b.power >> bits; if (!bits.empty()) b.bits = uint32_t(strtoul(bits.c_str(), nullptr, 16)); b.since = GetTickCount64();
+    std::lock_guard g(lock); for (const auto& t : tracked) if (t.id == b.id) {
+        b.placed = true; b.place[1] = t.height * .6f; float d[3]{}, l = 0; float link[3]; if (float m[12]; get(control::link + control::kActorMatrix, m)) {for (int k = 0; k < 3; k++) link[k] = m[3 + 4 * k]; for (int k = 0; k < 3; k += 2) {d[k] = t.at[k] - link[k]; l += d[k] * d[k];}}
+        if (l > 0) for (int k = 0; k < 3; k += 2) b.push[k] = d[k] / std::sqrt(l);
+        blows.push_back(b); return;
+    }
 }
 static uint64_t managerOf(const Tracked& t) {
     static std::unordered_map<uint64_t, uint32_t> known; uint64_t m = 0; Manager x; auto fits = [&](uint32_t at) {return get(t.actor + at, m) && m && !(m & 7) && get(m, x) && x.actor == t.actor && x.table >> 32 == 0x70 && x.table2 >> 32 == 0x70 && x.reaction < 4096;};
@@ -115,10 +140,23 @@ static void frame() {
     std::vector<std::pair<Blow, Tracked>> now; {std::lock_guard g(lock); for (auto& b : blows) for (auto& t : tracked) if (t.id == b.id) now.push_back({b, t}); blows.clear();}
     for (auto& [b, t] : now) {
         Head h; if (!get(t.actor, h) || h.id != t.id || h.table != t.table) continue; const uint64_t at = managerOf(t); if (!at) {note("{\"event\":\"no_manager\",\"name\":\"%s\"}", t.name); continue;}
-        auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.amount; // As the game writes a blow of Link's sword (watched in the record of a struck Bokoblin), so that the creature
-        // takes it as one: the plain blow of another kind and the least priority took life and nothing else.
-        if (m->rank < 15) {m->type = 0; m->rank = 15; m->f40 = b.fire ? 6 : 0; m->flags |= 0x10000; m->kind = 2; *reinterpret_cast<int32_t*>(at + 0x7c) = b.amount; *reinterpret_cast<int32_t*>(at + 0x8c) = 0x10;}
-        note("{\"event\":\"blow\",\"name\":\"%s\",\"amount\":%d,\"life\":%d}", t.name, b.amount, t.life);
+        auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.impact >= 0 ? b.impact : b.strong ? b.amount * 3 / 2 : b.amount;
+        // As the game writes a blow of Link's sword (watched in the record of a struck Bokoblin), so that the creature
+        // takes it as one. The rank is how hard it is taken: 15 a flinch, 22 (the last of a combo, a charged one) off its feet.
+        const int rank = b.rank >= 0 ? b.rank : b.strong ? 22 : 15; if (m->rank < rank) {
+            m->type = b.type >= 0 ? b.type : 0; m->rank = rank; m->f40 = b.fire ? 6 : rank >= 22 ? 2 : 0; m->flags |= 0x10000;
+            // The larger record of the game's creatures says where the blow's place and push are read from. 9 (the game's own
+            // for a blow kept back by Stasis): from the record itself, place +0x90, push +0x9C and +0xA8, throw +0xB4.
+            uint64_t placeOf = 0; if (get(m->table + 27 * 8, placeOf) && placeOf == calls::kMain + 0xb8d154) {
+                auto at32 = [&](int o) {return reinterpret_cast<float*>(at + o);}; float now[12]; const float power = b.power >= 0 ? b.power : 600;
+                *reinterpret_cast<int32_t*>(at + 0x7c) = b.amount; *reinterpret_cast<uint32_t*>(at + 0x8c) = b.bits;
+                if (b.placed && get(t.actor + control::kActorMatrix, now)) {
+                    for (int k = 0; k < 3; k++) {at32(0x90)[k] = now[3 + 4 * k] + b.place[k]; at32(0x9c)[k] = at32(0xa8)[k] = b.push[k]; at32(0xb4)[k] = b.push[k] * power;}
+                    m->kind = 9; *reinterpret_cast<uint16_t*>(at + 0x216) |= 2;
+                }
+            }
+        }
+        note("{\"event\":\"blow\",\"name\":\"%s\",\"amount\":%d,\"life\":%d,\"strong\":%d}", t.name, b.amount, t.life, b.strong);
     }
 }
 }

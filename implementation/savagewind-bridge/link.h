@@ -43,7 +43,10 @@ static void events() {
         else if (e.type == p::kEvPlayerDied) {hearts::cause = e.flags; hearts::diedAt = GetTickCount64();}
         else if (e.type != p::kEvSwing) note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
         // What a click of Minecraft's was on, for the log (the swing itself is Minecraft's): air, ground of the game's or a creature.
-        else if ((e.flags & 0xFF) != p::kSwingHeld) note("{\"event\":\"click\",\"on\":%u,\"id\":%u,\"at\":[%.3f,%.3f,%.3f],\"far\":%.3f}", e.flags & 0xFF, e.formId, e.a, e.b, e.c, e.d);
+        else if ((e.flags & 0xFF) != p::kSwingHeld) {
+            if ((e.flags & 0xFF) == p::kSwingActor) actors::clicked(e);
+            note("{\"event\":\"click\",\"on\":%u,\"id\":%u,\"at\":[%.3f,%.3f,%.3f],\"far\":%.3f}", e.flags & 0xFF, e.formId, e.a, e.b, e.c, e.d);
+        }
     }
     atom(t).store(tail, std::memory_order_release);
 }
@@ -61,6 +64,7 @@ static void typed() {
         else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
         else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
         else if (kind == "call") calls::asked(in);
+        else if (kind == "blow") actors::asked(in);
         else if (kind == "flag") {std::string name; in >> name; calls::later([=] {bool b = false; int32_t v = 0; const bool isBool = calls::flag(name.c_str(), b), isNumber = calls::flag(name.c_str(), v); note("{\"event\":\"flag\",\"name\":\"%s\",\"bool\":%d,\"number\":%d,\"known\":[%d,%d]}", name.c_str(), b, v, isBool, isNumber);});}
         else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}
         return;   // one line a turn: Minecraft opens its chat between two
