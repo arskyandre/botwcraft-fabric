@@ -284,15 +284,29 @@ static bool take(const void* e) {
     default: return false;
     }
 }
+using SDL_Keyboard_Focus = void* (*)();
 static bool relative(void* w, bool on) {window = w; relativeAsked = on; return relativeBefore(w, mode == kLead ? !minecraftScreen : on);}
-static bool poll(void* e) {
+// Savage Wind waits for its events with SDL_WaitEventTimeout and takes what else is there with SDL_PollEvent: both
+// come by here, on its main thread.
+static void pointerNow() {
     // Whose the pointer is: hidden and held while Steve looks about, free in a screen of Minecraft's.
+    static SDL_Keyboard_Focus focus = reinterpret_cast<SDL_Keyboard_Focus>((void*)GetProcAddress(GetModuleHandleA("SDL3.dll"), "SDL_GetKeyboardFocus"));
+    if (!window && focus) window = focus();
     static int pointer = -1; const int want = mode == kLead ? (minecraftScreen ? 1 : 2) : 0;
     if (window && want != pointer) {
         if (pointer > 0 && !want) {memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0});}
         pointer = want; relativeBefore(window, want == 2 || (!want && relativeAsked)); if (want == 1 && textBefore) textBefore(window);
     }
+}
+static bool poll(void* e) {
+    pointerNow(); if (!e) return pollBefore(e);   // no event asked for: only whether there is one
     while (pollBefore(e)) if (!take(e)) return true;
+    return false;
+}
+static bool (*waitBefore)(void*, int32_t) = nullptr;
+static bool waitEvent(void* e, int32_t milliseconds) {
+    pointerNow(); if (!e) return waitBefore(e, milliseconds);
+    for (; waitBefore(e, milliseconds); milliseconds = 0) if (!take(e)) return true;
     return false;
 }
 
@@ -307,6 +321,8 @@ static int hook(HMODULE gameLibrary) {
     textBefore = reinterpret_cast<bool (*)(void*)>((void*)GetProcAddress(sdl, "SDL_StartTextInput"));
     say("SDL_SetWindowRelativeMouseMode", relativeBefore && replaceImport(exe, "SDL_SetWindowRelativeMouseMode", (void*)relative, "SDL3.dll"));
     say("SDL_PollEvent", pollBefore && replaceImport(exe, "SDL_PollEvent", (void*)poll, "SDL3.dll"));
+    waitBefore = reinterpret_cast<bool (*)(void*, int32_t)>((void*)GetProcAddress(sdl, "SDL_WaitEventTimeout"));
+    say("SDL_WaitEventTimeout", waitBefore && replaceImport(exe, "SDL_WaitEventTimeout", (void*)waitEvent, "SDL3.dll"));
     // Two things have no name to ask for: their places in this build of Savage Wind (its .buildid section).
     static const uint8_t build[]{'R', 'S', 'D', 'S', 0xCF, 0xCE, 0x62, 0x78, 0x1F, 0xA3, 0xD3, 0x7C}; auto base = reinterpret_cast<uint8_t*>(exe);
     known = !memcmp(base + 0x61001C, build, sizeof(build)); if (!known) note("{\"event\":\"unknown_build\"}");
