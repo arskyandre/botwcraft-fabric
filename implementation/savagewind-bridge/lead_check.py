@@ -21,9 +21,9 @@ def command(text):
     say('key 23'); time.sleep(.25); say('text ' + text); time.sleep(.15); say('key 40'); time.sleep(.25)
 
 
-def begin():
+def begin(changes=None):
     """Both games, until Steve leads."""
-    (s.LAB / 'input.txt').write_text(''); game = s.start()
+    (s.LAB / 'input.txt').write_text(''); game = s.start(changes)
     s.wait(game)   # the shared memory is there: both load at once
     client = subprocess.Popen([sys.executable, '-B', str(CLIENT), 'start'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     s.load(); client.wait(90)
