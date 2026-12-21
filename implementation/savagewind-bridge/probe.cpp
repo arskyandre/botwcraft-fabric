@@ -6,6 +6,7 @@
 // The game's memory is this program's own memory: an address of the game is a pointer, little-endian, 64 bits.
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -14,9 +15,13 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <vector>
 #include "gamelib.h"
 
 static std::string directory;
@@ -35,6 +40,10 @@ static uint64_t site(const sw::Tables* t, const char* name) {
 template <class T> static bool get(uint64_t address, T& out) {
     SIZE_T done = 0;
     return address >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), &out, sizeof(T), &done) && done == sizeof(T);
+}
+static bool read(uint64_t address, void* out, size_t size) {
+    SIZE_T done = 0;
+    return address >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), out, size, &done) && done == size;
 }
 
 // Puts `ours` in place of one function that `library` takes from savagewind.exe. Gives the runtime's own function.
@@ -62,7 +71,15 @@ static void* replaceImport(HMODULE library, const char* name, void* ours) {
 }
 
 #include "game.h"
+#include "../botwcraft-fabric/protocol/botwcraft_protocol.h"
+// The game's metres to Minecraft's blocks: the same place in Minecraft's world as with the Cemu bridge.
+constexpr double kScale = 1.3, kAnchor[]{-1027.16809, 251.188492, 1812.87195}, kOrigin[]{0, 100, 0};
+static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
+#include "../botw-live-bridge/native_geometry.h"
+#include "hull.h"
 #include "physics.h"
+#include "shapes.h"
+#include "ground.h"
 #include "link.h"
 
 // A small stub before one of the runtime's functions: counts the call (and may run ours), then goes on into that

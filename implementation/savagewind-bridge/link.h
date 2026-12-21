@@ -1,14 +1,11 @@
 // The shared memory with Minecraft (../botwcraft-fabric/protocol/botwcraft_protocol.h), the same one as with the
 // Cemu bridge: the Minecraft mod does not know which of the two is on the other side.
-// So far: the time of day both ways and where Link stands. Minecraft puts Steve there and holds him, because it has no
-// ground of the game's here yet. What Minecraft draws is taken and not shown.
+// So far: the time of day both ways, where Link stands (Minecraft puts Steve there) and the ground (ground.h). What
+// Minecraft draws is taken and not shown.
 #pragma once
-#include "../botwcraft-fabric/protocol/botwcraft_protocol.h"
 namespace link {
 namespace p = botwcraft::proto;
-// The game's metres to Minecraft's blocks: the same place in Minecraft's world as with the Cemu bridge.
-constexpr double kScale = 1.3, kAnchor[]{-1027.16809, 251.188492, 1812.87195}, kOrigin[]{0, 100, 0};
-static uint8_t* base = nullptr;
+static uint8_t*& base = ipcBase;
 template <class T> static T* at(uint64_t offset) {return reinterpret_cast<T*>(base + offset);}
 template <class T> static std::atomic_ref<T> atom(T& x) {return std::atomic_ref<T>(x);}
 
@@ -60,25 +57,34 @@ static void typed() {
         return;   // one line a turn: Minecraft opens its chat between two
     }
 }
+// The place Minecraft's ground is read around, and whether both games are in their worlds.
+static std::mutex placeLock; static double place[3]{}; static bool placed = false;
+static DWORD WINAPI groundWorker(void*) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    for (;; Sleep(2)) {double at[3]; bool there; {std::lock_guard g(placeLock); std::copy_n(place, 3, at); there = placed;} ground::turn(at, there);}
+}
 static DWORD WINAPI worker(void*) {
     if (!create()) return 0;
+    CloseHandle(CreateThread(nullptr, 0, groundWorker, nullptr, 0, nullptr));
     uint32_t teleport = 1; double sent[3]{1e9, 0, 0}; uint64_t said = 0, movedAt = 0; bool was = false;
     for (;; Sleep(4)) {
         auto now = GetTickCount64(); auto h = at<p::Header>(0); atom(h->botwHeartbeatMs).store(now, std::memory_order_release);
         auto s = game::latest(); double to[3];
-        static bool kept = false;   // the game's data area once, for reading Havok's own class descriptions (lab only)
-        if (s.there && !kept) {kept = true; if (FILE* f = fopen((directory + "/main-data.bin").c_str(), "wb")) {fwrite(reinterpret_cast<void*>(game::dataAt), 1, game::dataSize, f); fclose(f);}}
- for (int i = 0; i < 3; i++) to[i] = (s.at[i] - kAnchor[i]) / kScale + kOrigin[i];
+        static bool kept = false;   // the game's data area once, for havok_layout.py
+        if (s.there && !kept) {kept = true; const auto file = directory + "/main-data.bin"; if (!std::ifstream(file)) if (FILE* f = fopen(file.c_str(), "wb")) {fwrite(reinterpret_cast<void*>(game::dataAt), 1, game::dataSize, f); fclose(f);}}
+        for (int i = 0; i < 3; i++) to[i] = (s.at[i] - kAnchor[i]) / kScale + kOrigin[i];
         double moved = std::hypot(to[0] - sent[0], to[1] - sent[1], to[2] - sent[2]);
         if (s.there && moved > .05 && now - movedAt >= 100) {std::copy_n(to, 3, sent); teleport++; movedAt = now;}
         p::BotwState out{}; out.flags = s.there ? p::kBotwInGame : p::kBotwMenuOpen;
-        out.worldId = out.collisionEpoch = 1; out.posX = sent[0]; out.posY = sent[1]; out.posZ = sent[2]; if (!s.there) {out.posX = out.posZ = 0; out.posY = 100;}
+        out.worldId = 1; out.collisionEpoch = ground::epoch; out.posX = sent[0]; out.posY = sent[1]; out.posZ = sent[2]; if (!s.there) {out.posX = out.posZ = 0; out.posY = 100;}
         out.teleportSeq = teleport; out.viewportW = 1920; out.viewportH = 1080; out.gameHour = s.hour;
         auto to_ = at<p::BotwState>(p::kOffBotwState); auto seq = atom(to_->seq); auto v = seq.load(std::memory_order_relaxed);
         seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
         memcpy(reinterpret_cast<uint8_t*>(to_) + 4, reinterpret_cast<uint8_t*>(&out) + 4, sizeof(out) - 4); seq.store(v + 2, std::memory_order_release);
+        static bool wasThere = false; if (s.there != wasThere) {wasThere = s.there; if (s.there) ground::restart = true;}   // another place, or the same loaded anew
         bool alive = atom(h->mcPid).load(std::memory_order_acquire) && now - atom(h->mcHeartbeatMs).load(std::memory_order_acquire) < 5000;
-        if (alive != was) {was = alive; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
+        {std::lock_guard g(placeLock); std::copy_n(to, 3, place); placed = alive && s.there;}
+        if (alive != was) {was = alive; if (alive) ground::restart = true; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
         if (alive) {
             auto ring = base + p::kOffRenderRing;   // drawn things: taken, not shown yet
             atom(*reinterpret_cast<uint64_t*>(ring + 0x40)).store(atom(*reinterpret_cast<uint64_t*>(ring)).load(std::memory_order_acquire), std::memory_order_release);
