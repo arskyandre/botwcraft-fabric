@@ -210,6 +210,13 @@ public class BotwActorEntity extends LivingEntity {
 		return !this.isRemoved();
 	}
 
+	// BOTW bridge: the box is a square around a body that is not one, and that body moves on its own between two looks:
+	// a look or a blow that all but touches it counts.
+	@Override
+	public float getPickRadius() {
+		return 0.15F;
+	}
+
 	@Override
 	public boolean isPushable() {
 		return false;

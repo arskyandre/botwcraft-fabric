@@ -8,7 +8,7 @@ namespace actors {
 namespace p = botwcraft::proto;
 constexpr uint64_t kManager = 0x7001e937f8, kLists = 0x90, kLifeSlot = 0x2B8; constexpr float kRange = 96, kKeep = 112, kThingRange = 40, kThingKeep = 48;   // the game's units
 enum Kind {kNothing, kEnemy, kPerson, kAnimal, kThing};
-struct Tracked {uint64_t actor = 0, table = 0; uint32_t id = 0; int kind = 0, lifeAt = -1, life = 0, most = 0; char name[40]{}; float at[3]{}, yaw = 0, width = 1, height = 1.8f, distance = 0; bool boxed = false;};
+struct Tracked {uint64_t actor = 0, table = 0; uint32_t id = 0; int kind = 0, lifeAt = -1, life = 0, most = 0; char name[40]{}; float at[3]{}, yaw = 0, width = 1, height = 1.8f, distance = 0; bool boxed = false, giant = false; float body[3]{};};   // body: the middle of its box's floor
 static std::mutex lock; static std::vector<Tracked> tracked;
 struct Head {uint64_t table, base, name; uint8_t rest[0x48]; uint32_t id; uint8_t state;};   // BaseProc's first fields
 static_assert(offsetof(Head, id) == 0x60);
@@ -33,7 +33,13 @@ static bool refresh(Tracked& t) {
     for (int k = 0; k < 3; k++) {t.at[k] = m[3 + 4 * k]; if (!std::isfinite(t.at[k]) || std::abs(t.at[k]) > 100000) return false;}
     if (std::isfinite(m[2]) && std::isfinite(m[10]) && (m[2] != 0 || m[10] != 0)) t.yaw = std::atan2(-m[2], m[10]) * 57.29578f;
     const float d[3]{box[3] - box[0], box[4] - box[1], box[5] - box[2]}; t.boxed = d[0] > .1f && d[1] > .1f && d[2] > .1f && d[0] < 40 && d[1] < 40 && d[2] < 40;
-    t.width = t.boxed ? std::clamp(std::min(d[0], d[2]), .3f, 8.f) : 1.f; t.height = t.boxed ? std::clamp(box[4], .3f, 16.f) : 1.8f;   // square, by the narrower side
+    t.giant = t.boxed && std::max({d[0], d[1], d[2]}) >= 4;   // one to stand on: its own shape stays solid
+    for (int k = 0; k < 3; k++) t.body[k] = t.at[k];
+    if (t.boxed && t.kind != kThing) {   // the box is the actor's own: it is not always about its place, nor begins at its feet
+        const float x = (box[0] + box[3]) / 2, y = box[1], z = (box[2] + box[5]) / 2;
+        for (int k = 0; k < 3; k++) if (const float to = m[4 * k] * x + m[4 * k + 1] * y + m[4 * k + 2] * z; std::abs(to) < 40) t.body[k] += to;
+    }
+    t.width = t.boxed ? std::clamp(std::min(d[0], d[2]), .3f, 8.f) : 1.f; t.height = t.boxed ? std::clamp(t.kind == kThing ? box[4] : box[4] - box[1], .3f, 16.f) : 1.8f;   // square, by the narrower side
     if (t.kind == kThing) {t.width = std::clamp(t.width, .6f, 1.3f); t.height = std::clamp(t.height, .6f, 3.9f);}   // a trunk, not a crown
     int life = 0; if (t.lifeAt >= 0 && get(t.actor + t.lifeAt, life) && life >= 0 && life < 1000000) {t.life = life; t.most = std::max(t.most, life);}
     return true;
@@ -64,7 +70,7 @@ static void publish(const std::vector<Tracked>& list) {
     for (const auto& t : list) {
         auto& r = table->actors[n++]; r = {}; const bool dead = t.kind == kEnemy && t.lifeAt >= 0 && !t.life; r.formId = t.id; r.flags = (t.kind == kEnemy ? uint32_t(p::kActorHostile) : 0u) | (dead ? uint32_t(p::kActorDead) : 0u);
         if (!dead && t.kind != kThing && (t.kind != kAnimal || (t.boxed && t.width >= .6f && t.height >= .7f))) r.flags |= p::kActorSolid;   // a thing is in the ground's collision already
-        r.x = float(control::toMc(t.at[0], 0)); r.y = float(control::toMc(t.at[1], 1)); r.z = float(control::toMc(t.at[2], 2)); r.yaw = t.yaw; r.width = float(t.width / kScale); r.height = float(t.height / kScale);
+        r.x = float(control::toMc(t.body[0], 0)); r.y = float(control::toMc(t.body[1], 1)); r.z = float(control::toMc(t.body[2], 2)); r.yaw = t.yaw; r.width = float(t.width / kScale); r.height = float(t.height / kScale);
         r.healthFrac = t.most > 0 ? float(t.life) / float(t.most) : 1; const char* cut = strchr(t.name, '_'); snprintf(r.name, sizeof(r.name), "%s", t.kind != kThing && cut ? cut + 1 : !strncmp(t.name, "Obj_", 4) ? t.name + 4 : t.name);
     }
     table->count = n; seq.store(v + 2, std::memory_order_release);
@@ -100,6 +106,7 @@ static void turn(const double* link, bool there) {
         if (now - walked >= 250) {walked = now; std::vector<Tracked> before; {std::lock_guard g(lock); before = tracked;} walk(link, before, next);}
         else {{std::lock_guard g(lock); next = tracked;} std::erase_if(next, [](auto& t) {return !refresh(t);}); for (auto& t : next) t.distance = float(std::hypot(t.at[0] - link[0], t.at[1] - link[1], t.at[2] - link[2]));}
     }
+    {std::unordered_set<uint64_t> own; for (const auto& t : next) if (t.kind != kThing && !t.giant) own.insert(t.actor); std::lock_guard g(ground::standInLock); ground::standIns.swap(own);}
     publish(next); static uint64_t said = 0; if (there && now - said >= 2000) {said = now; int kinds[5]{}; for (auto& t : next) kinds[t.kind]++; note("{\"event\":\"actors\",\"enemies\":%d,\"people\":%d,\"animals\":%d,\"things\":%d,\"nearest\":\"%s\",\"distance\":%.1f,\"life\":%d}", kinds[1], kinds[2], kinds[3], kinds[4], next.empty() ? "" : next[0].name, next.empty() ? 0 : next[0].distance, next.empty() ? 0 : next[0].life);}
     std::lock_guard g(lock); tracked.swap(next);
 }

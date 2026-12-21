@@ -85,6 +85,14 @@ static void clear() {
     while (!push(p::kColClear, bytes)) Sleep(5);
     note("{\"event\":\"ground_clear\",\"epoch\":%u}", e);
 }
+// A creature has a stand-in in Minecraft, so its own bodies are not solid there as well: a Chuchu's sat where its
+// stand-in is and took every look and blow as a wall. actors.h names those creatures. A body's owner: what the body's
+// user data keeps at +0x80 has the actor at +8.
+static std::mutex standInLock; static std::unordered_set<uint64_t> standIns;
+static bool ofAStandIn(const physics::Body& b) {
+    uint64_t keeper = 0, actor = 0; if (!b.user || !get(b.user + 0x80, keeper) || !keeper || !get(keeper + 8, actor) || !actor) return false;
+    std::lock_guard g(standInLock); return standIns.count(actor);
+}
 // Bodies of the player's own group (what Link carries) are not in Steve's way.
 static uint32_t ownGroup(const physics::List& list) {
     for (const auto& b : list.bodies) if (!(b.filter >> 31) && (b.filter & 31) == 3) return physics::groupOf(b.filter);
@@ -167,7 +175,7 @@ static void cut(const double* at, double budgetMs) {
 static void movingBodies(const physics::List& list, uint32_t own, const double* at, uint64_t now) {
     static uint32_t ids = 0; std::vector<shapes::RawInstance> scratch;
     for (const auto& b : list.bodies) {
-        if (!b.island || !wanted(b, own) || !rigid(b.xf)) continue;
+        if (!b.island || !wanted(b, own) || !rigid(b.xf) || ofAStandIn(b)) continue;
         double away = 0; for (int k = 0; k < 3; k++) away = std::max(away, std::abs((b.xf[12 + k] - kAnchor[k]) / kScale + kOrigin[k] - at[k]));
         auto found = movers.find(b.entity);
         if (found == movers.end()) {if (away > kMoverRange + 32) continue; found = movers.emplace(b.entity, Mover{}).first; found->second.id = ++ids;}
@@ -220,8 +228,8 @@ static void turn(const double* at, bool there) {
         for (const auto& [s, k] : shapes::kept) if (k.solid) triangles += k.solid->tris.size();
         for (const auto& [e, r] : roots) {good += r.good; tiles += r.tile;}
         std::string failed; for (int i = 0; i < 33; i++) if (shapes::failures[i]) failed += (failed.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(shapes::failures[i]) + "]";
-        note("{\"event\":\"ground\",\"bodies\":%zu,\"list_ms\":%.2f,\"fixed\":%zu,\"read\":%zu,\"tiles\":%zu,\"solids\":%zu,\"triangles\":%zu,\"movers\":%zu,\"regions\":%zu,\"captures\":%llu,\"capture_ms\":%.1f,\"slowest_ms\":%.1f,\"cut\":%llu,\"cut_ms\":%.1f,\"published\":%llu,\"moved\":%llu,\"unread\":%llu,\"failed\":[%s],\"at\":[%.3f,%.3f,%.3f],\"under\":%.4f}",
-             list->bodies.size(), list->ms, roots.size(), good, tiles, shapes::kept.size(), triangles, movers.size(), sent, counts.captures, counts.captureMs, counts.slowest, counts.cut, counts.cutMs, counts.published, counts.moved, counts.unread, failed.c_str(), at[0], at[1], at[2], std::isnan(under(at, 6)) ? -9999. : under(at, 6));
+        note("{\"event\":\"ground\",\"bodies\":%zu,\"list_ms\":%.2f,\"fixed\":%zu,\"read\":%zu,\"tiles\":%zu,\"solids\":%zu,\"triangles\":%zu,\"movers\":%zu,\"regions\":%zu,\"captures\":%llu,\"capture_ms\":%.1f,\"slowest_ms\":%.1f,\"cut\":%llu,\"cut_ms\":%.1f,\"published\":%llu,\"moved\":%llu,\"unread\":%llu,\"failed\":[%s],\"world\":\"%llx\",\"at\":[%.3f,%.3f,%.3f],\"under\":%.4f}",
+             list->bodies.size(), list->ms, roots.size(), good, tiles, shapes::kept.size(), triangles, movers.size(), sent, counts.captures, counts.captureMs, counts.slowest, counts.cut, counts.cutMs, counts.published, counts.moved, counts.unread, failed.c_str(), (unsigned long long)list->world, at[0], at[1], at[2], std::isnan(under(at, 6)) ? -9999. : under(at, 6));
         for (auto i = shapes::kept.begin(); i != shapes::kept.end();) {bool used = false; if (now - i->second.used > 20000) {for (const auto& [e, r] : roots) for (const auto& q : r.made.parts) used |= q.solid == i->second.solid; if (used) i->second.used = now;} else used = true; if (used) ++i; else i = shapes::kept.erase(i);}
     }
 }

@@ -42,6 +42,8 @@ static void events() {
         else if (e.type == p::kEvHitActor) actors::struck(e);
         else if (e.type == p::kEvPlayerDied) {hearts::cause = e.flags; hearts::diedAt = GetTickCount64();}
         else if (e.type != p::kEvSwing) note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
+        // What a click of Minecraft's was on, for the log (the swing itself is Minecraft's): air, ground of the game's or a creature.
+        else if ((e.flags & 0xFF) != p::kSwingHeld) note("{\"event\":\"click\",\"on\":%u,\"id\":%u,\"at\":[%.3f,%.3f,%.3f],\"far\":%.3f}", e.flags & 0xFF, e.formId, e.a, e.b, e.c, e.d);
     }
     atom(t).store(tail, std::memory_order_release);
 }
