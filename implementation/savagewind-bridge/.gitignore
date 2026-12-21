@@ -1,0 +1,5 @@
+# Build outputs, the working folder (logs, kept saves, settings) and this machine's paths
+build/
+lab/
+local.json
+__pycache__/

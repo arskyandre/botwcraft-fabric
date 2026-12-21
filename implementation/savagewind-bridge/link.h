@@ -1,0 +1,94 @@
+// The shared memory with Minecraft (../botwcraft-fabric/protocol/botwcraft_protocol.h), the same one as with the
+// Cemu bridge: the Minecraft mod does not know which of the two is on the other side.
+// So far: the time of day both ways and where Link stands. Minecraft puts Steve there and holds him, because it has no
+// ground of the game's here yet. What Minecraft draws is taken and not shown.
+#pragma once
+#include "../botwcraft-fabric/protocol/botwcraft_protocol.h"
+namespace link {
+namespace p = botwcraft::proto;
+// The game's metres to Minecraft's blocks: the same place in Minecraft's world as with the Cemu bridge.
+constexpr double kScale = 1.3, kAnchor[]{-1027.16809, 251.188492, 1812.87195}, kOrigin[]{0, 100, 0};
+static uint8_t* base = nullptr;
+template <class T> static T* at(uint64_t offset) {return reinterpret_cast<T*>(base + offset);}
+template <class T> static std::atomic_ref<T> atom(T& x) {return std::atomic_ref<T>(x);}
+
+static bool create() {
+    auto handle = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DWORD(p::kMappingBytes), p::kMappingName);
+    if (!handle || GetLastError() == ERROR_ALREADY_EXISTS) {if (handle) CloseHandle(handle); note("{\"event\":\"ipc_refused\",\"why\":\"another bridge or Minecraft still has it\"}"); return false;}
+    base = static_cast<uint8_t*>(MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, p::kMappingBytes));
+    if (!base) return false;
+    auto h = at<p::Header>(0); h->version = p::kVersion; h->botwPid = GetCurrentProcessId();
+    atom(h->botwHeartbeatMs).store(GetTickCount64()); atom(h->magic).store(p::kMagic, std::memory_order_release);
+    return true;
+}
+template <class T> static bool seqlock(T* from, T& out) {
+    for (int i = 0; i < 3; i++) {
+        auto first = atom(from->seq).load(std::memory_order_acquire); if (first & 1) continue;
+        memcpy(&out, from, sizeof(T)); std::atomic_thread_fence(std::memory_order_acquire);
+        if (first == atom(from->seq).load(std::memory_order_relaxed)) return true;
+    }
+    return false;
+}
+static bool push(const p::InputEvent& input) {
+    auto ring = base + p::kOffInputRing; auto& h = *reinterpret_cast<uint64_t*>(ring + p::kInputRingHeadOff); auto& t = *reinterpret_cast<uint64_t*>(ring + p::kInputRingTailOff);
+    auto head = atom(h).load(std::memory_order_relaxed);
+    if (head - atom(t).load(std::memory_order_acquire) >= p::kInputRingEntries) return false;
+    reinterpret_cast<p::InputEvent*>(ring + p::kInputRingDataOff)[head & (p::kInputRingEntries - 1)] = input;
+    atom(h).store(head + 1, std::memory_order_release); return true;
+}
+static void events() {
+    auto ring = base + p::kOffEventRing; auto& h = *reinterpret_cast<uint64_t*>(ring + p::kEventRingHeadOff); auto& t = *reinterpret_cast<uint64_t*>(ring + p::kEventRingTailOff);
+    auto head = atom(h).load(std::memory_order_acquire), tail = atom(t).load(std::memory_order_relaxed);
+    if (head - tail > p::kEventRingEntries) tail = head;
+    for (; tail < head; tail++) {
+        p::McEvent e; memcpy(&e, ring + p::kEventRingDataOff + (tail & (p::kEventRingEntries - 1)) * sizeof(e), sizeof(e));
+        if (e.type == p::kEvSetTime && std::isfinite(e.a) && e.a >= 0) game::askedHour = e.a;
+        else note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
+    }
+    atom(t).store(tail, std::memory_order_release);
+}
+// Lines of lab/input.txt, each once: "<number> key <SDL scancode>" or "<number> text <words>", for tests.
+static void typed() {
+    static uint64_t checked = 0, done = 0; if (GetTickCount64() - checked < 100) return; checked = GetTickCount64();
+    std::ifstream file(directory + "/input.txt"); std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream in(line); uint64_t n = 0; std::string kind; in >> n >> kind;
+        if (n <= done) continue;
+        done = n;
+        if (kind == "key") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), 1, 0, 0}); push({p::kInKey, uint16_t(code), 0, 0, 0});}
+        else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}
+        return;   // one line a turn: Minecraft opens its chat between two
+    }
+}
+static DWORD WINAPI worker(void*) {
+    if (!create()) return 0;
+    uint32_t teleport = 1; double sent[3]{1e9, 0, 0}; uint64_t said = 0, movedAt = 0; bool was = false;
+    for (;; Sleep(4)) {
+        auto now = GetTickCount64(); auto h = at<p::Header>(0); atom(h->botwHeartbeatMs).store(now, std::memory_order_release);
+        auto s = game::latest(); double to[3];
+        static bool kept = false;   // the game's data area once, for reading Havok's own class descriptions (lab only)
+        if (s.there && !kept) {kept = true; if (FILE* f = fopen((directory + "/main-data.bin").c_str(), "wb")) {fwrite(reinterpret_cast<void*>(game::dataAt), 1, game::dataSize, f); fclose(f);}}
+ for (int i = 0; i < 3; i++) to[i] = (s.at[i] - kAnchor[i]) / kScale + kOrigin[i];
+        double moved = std::hypot(to[0] - sent[0], to[1] - sent[1], to[2] - sent[2]);
+        if (s.there && moved > .05 && now - movedAt >= 100) {std::copy_n(to, 3, sent); teleport++; movedAt = now;}
+        p::BotwState out{}; out.flags = s.there ? p::kBotwInGame : p::kBotwMenuOpen;
+        out.worldId = out.collisionEpoch = 1; out.posX = sent[0]; out.posY = sent[1]; out.posZ = sent[2]; if (!s.there) {out.posX = out.posZ = 0; out.posY = 100;}
+        out.teleportSeq = teleport; out.viewportW = 1920; out.viewportH = 1080; out.gameHour = s.hour;
+        auto to_ = at<p::BotwState>(p::kOffBotwState); auto seq = atom(to_->seq); auto v = seq.load(std::memory_order_relaxed);
+        seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
+        memcpy(reinterpret_cast<uint8_t*>(to_) + 4, reinterpret_cast<uint8_t*>(&out) + 4, sizeof(out) - 4); seq.store(v + 2, std::memory_order_release);
+        bool alive = atom(h->mcPid).load(std::memory_order_acquire) && now - atom(h->mcHeartbeatMs).load(std::memory_order_acquire) < 5000;
+        if (alive != was) {was = alive; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
+        if (alive) {
+            auto ring = base + p::kOffRenderRing;   // drawn things: taken, not shown yet
+            atom(*reinterpret_cast<uint64_t*>(ring + 0x40)).store(atom(*reinterpret_cast<uint64_t*>(ring)).load(std::memory_order_acquire), std::memory_order_release);
+            events(); typed();
+        }
+        if (now - said >= 1000) {
+            said = now; p::McState mc{}; seqlock(at<p::McState>(p::kOffMcState), mc);
+            note("{\"event\":\"both\",\"frame\":%llu,\"there\":%d,\"hour\":%.3f,\"link\":[%.3f,%.3f,%.3f],\"sent\":[%.3f,%.3f,%.3f],\"mc_flags\":%u,\"mc_ack\":%u,\"teleport\":%u,\"steve\":[%.3f,%.3f,%.3f]}",
+                 (unsigned long long)s.frame, s.there, s.hour, s.at[0], s.at[1], s.at[2], to[0], to[1], to[2], mc.flags, mc.teleportAck, teleport, mc.x, mc.y, mc.z);
+        }
+    }
+}
+}
