@@ -60,14 +60,30 @@ static int screensNow() {
     return bits;
 }
 
-// Link is not seen while Steve leads: one of the factors of his opacity is kept at 0, which goes for what he wears and
-// carries too. The game sets it anew by itself; it is given back all the same.
-constexpr uint64_t kActorOpacity = 0x4F0;
+// Link is not there to be seen while Steve leads: the drawing units of his model, and of what he wears and carries, have
+// their "visible" bit off, so the game draws them in no pass, its shadow maps included. (His opacity at 0 left his
+// shadow, and his shape still stood before Minecraft's water.) Everything else of him goes on as before.
+constexpr uint64_t kActorModel = 0x4E0, kUnitFlags = 0xC; constexpr uint32_t kUnitVisible = 1;
+static std::vector<uint64_t> hiddenUnits;
+static void unitsOf(uint64_t actor, std::vector<uint64_t>& out) {
+    uint64_t model = 0, list = 0, unit = 0; uint32_t count = 0;
+    if (!get(actor + kActorModel, model) || !get(model + 0x30, list) || !get(model + 0x38, count) || count > 64) return;
+    for (uint32_t i = 0; i < count; i++) if (get(list + 0x20 * i, unit) && unit && !(unit & 7)) out.push_back(unit);
+}
 static void hideLink() {
-    static uint64_t hidden = 0; static float own = 1; const uint64_t actor = mode == kLead ? link.load() : 0;
-    if (hidden && hidden != actor) {if (hidden == link) *reinterpret_cast<float*>(hidden + kActorOpacity) = own; hidden = 0;}
-    if (!actor) return;
-    auto opacity = reinterpret_cast<float*>(actor + kActorOpacity); if (!hidden) {own = *opacity > 0 ? *opacity : 1; hidden = actor;} *opacity = 0;
+    const uint64_t actor = link; std::vector<uint64_t> units;
+    if (actor && (mode == kLead || !hiddenUnits.empty())) {
+        unitsOf(actor, units); auto linked = [&](uint64_t at) {uint64_t data = 0, other = 0; if (get(actor + at, data) && data && get(data + 72, other) && other) unitsOf(other, units);};
+        for (uint64_t at = 0xB98; at <= 0xBC8; at += 0x18) linked(at);      // sword, shield, bow
+        for (uint64_t at = 0x23F0; at <= 0x2440; at += 0x10) linked(at);    // what he wears, the Sheikah slate
+    }
+    std::vector<uint64_t> kept;
+    for (auto unit : units) {
+        uint32_t flags = 0; if (!get(unit + kUnitFlags, flags)) continue; const bool ours = std::find(hiddenUnits.begin(), hiddenUnits.end(), unit) != hiddenUnits.end();
+        if (mode == kLead) {if (flags & kUnitVisible) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags & ~kUnitVisible; else if (!ours) continue; kept.push_back(unit);}
+        else if (ours) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags | kUnitVisible;
+    }
+    hiddenUnits.swap(kept);
 }
 
 // ---- once a frame, on the game's thread --------------------------------------------------------------------------------

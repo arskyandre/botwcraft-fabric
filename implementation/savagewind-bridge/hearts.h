@@ -1,0 +1,72 @@
+// One life for two players: Link's hearts are Steve's, and only Steve is hurt.
+// The game asks the runtime before it stores a new life or stamina of Link's (rt_link_life, rt_stamina: the old value,
+// the new one; what comes back is stored). While Minecraft's player leads, a loss is not stored but goes to Minecraft,
+// where armour and its other rules count. What Link gains (food, a fairy, a load) is seen as a rise of his life from one
+// frame to the next and goes to Minecraft too. The other way, Link's life is kept at Steve's health.
+// Link's life is in quarter hearts; a heart of the game's is a heart of Minecraft's (two points of health).
+#pragma once
+namespace hearts {
+namespace p = botwcraft::proto;
+constexpr uint64_t kMostLife = 0xA0, kStamina = 0xA4, kMostStamina = 0xA8;   // PlayerInfo, floats; a wheel is 1000
+constexpr float kWheelBlocks = 25;       // blocks of height a wheel of stamina is good for on a wall
+constexpr float kRefill = 300;           // units a second, when the game itself does not fill it
+static std::atomic<uint32_t> owed{0}, refused{0}; static std::atomic<uint64_t> diedAt{0}, climbedAt{0}, roseAt{0}, dashedAt{0}; static std::atomic<uint32_t> cause{0};
+static bool guarding() {return control::wanted && control::minecraftThere && control::link && game::latest().there;}
+
+static int32_t (*lifeBefore)(int32_t, int32_t) = nullptr;
+static int32_t lifeOurs(int32_t was, int32_t next) {
+    const int32_t kept = lifeBefore(was, next); if (kept >= was || was <= 0 || was > 4096 || !guarding()) return kept;
+    owed += uint32_t(was - kept); refused++; note("{\"event\":\"hurt\",\"was\":%d,\"next\":%d}", was, kept); return was;
+}
+static uint32_t (*staminaBefore)(uint32_t, uint32_t) = nullptr;
+static uint32_t staminaOurs(uint32_t wasBits, uint32_t nextBits) {
+    const uint32_t keptBits = staminaBefore(wasBits, nextBits); const float was = std::bit_cast<float>(wasBits), kept = std::bit_cast<float>(keptBits); if (!guarding()) return keptBits;
+    const uint64_t now = GetTickCount64();
+    if (kept < was && now - dashedAt > 300) return wasBits;      // the game's dash pays its own
+    if (kept > was) {if (now - climbedAt < 250) return wasBits; roseAt = now;}
+    return keptBits;
+}
+
+static void stamina(uint64_t info, const p::McState& mc, uint64_t now) {
+    static double lastY = NAN; static uint64_t last = 0, toldAt = 0; static float told[2]{-1, -1}; const float seconds = float(std::min<uint64_t>(now - last, 100)) * .001f; last = now;
+    float has, most; if (!get(info + kStamina, has) || !get(info + kMostStamina, most) || !(most >= 100 && most <= 10000) || !(has >= 0 && has <= most)) return;
+    const double rose = mc.curY > lastY && mc.curY - lastY < 3 ? mc.curY - lastY : 0; lastY = mc.curY; const float was = has;
+    if (mc.flags & p::kMcSprinting) dashedAt = now;
+    if ((mc.flags & p::kMcClimbing) && !(mc.flags & p::kMcDead)) {climbedAt = now; has = std::max(0.f, has - float(rose) * 1000 / kWheelBlocks);}
+    else if (has < most && (mc.flags & p::kMcOnGround) && now - climbedAt >= 1500 && now - roseAt >= 1500 && now - dashedAt >= 1500) has = std::min(most, has + kRefill * seconds);
+    if (has != was) *reinterpret_cast<float*>(info + kStamina) = has;
+    if (now - toldAt >= (std::abs(has - told[0]) >= 1 || most != told[1] ? 100u : 1000u)) {toldAt = now; told[0] = has; told[1] = most; control::give({p::kInStamina, 0, int(has * 10 + .5f), int(most * 10 + .5f), 0});}
+}
+// Once a frame, on the game's thread.
+static void frame() {
+    static uint64_t of = 0, anewAt = 0, hold = 0, askedMost = 0; static int32_t known = 0; static uint32_t healing = 0; static bool anew = false;
+    const uint64_t actor = control::link, now = GetTickCount64(); uint64_t info = 0; float mostFloat = 0; int32_t life = 0; p::McState mc{};
+    if (!guarding() || !get(game::playerInfo, info) || !get(info + kMostLife, mostFloat) || !(mostFloat >= 4 && mostFloat <= 160) || !get(actor + control::kActorLife, life)) {of = 0; return;}
+    const int32_t most = int32_t(mostFloat + .5f);
+    if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
+    if (life > known) {if (anew) anewAt = now; else healing += uint32_t(life - known);}
+    known = life;
+    if (control::mode != control::kLead || !control::minecraft(mc) || life <= 0) return;
+    stamina(info, mc, now);
+    auto keep = [&](int32_t value) {*reinterpret_cast<int32_t*>(actor + control::kActorLife) = value; known = value;};
+    if (const uint64_t died = diedAt.exchange(0); died && now - died < 2000) {note("{\"event\":\"died\",\"cause\":%u,\"life\":%d}", cause.load(), life); keep(0); return;}   // Steve's death is Link's: the game plays its own
+    if (const uint32_t q = owed.exchange(0)) {
+        uint32_t by = 0; char name[40] = ""; actors::nearest(by, name); hold = now + 700; const auto kind = by ? p::kHurtMelee : p::kHurtOther;
+        control::give({p::kInHurt, uint16_t(kind), int(q) * 250, int(by), 0}); note("{\"event\":\"hurt_sent\",\"quarters\":%u,\"by\":%u,\"name\":\"%s\"}", q, by, name);
+    }
+    if (std::abs(mc.maxHealth - most * .5f) > .01f) {if (now - askedMost >= 1000) {askedMost = now; control::give({p::kInMaxHealth, 0, most * 50, 0, 0});} return;}
+    if (anew) {if (now - anewAt >= 300) {
+        const int32_t red = std::min(life, most), yellow = std::min(life - red, 120); anew = false; hold = now + 1500;
+        control::give({p::kInLife, 0, red * 50, yellow * 50, 0}); note("{\"event\":\"life_sent\",\"life\":%d,\"most\":%d,\"steve\":%.2f}", life, most, mc.health);
+    } return;}
+    if (healing) {control::give({p::kInHeal, 0, int(healing) * 50, 0, 0}); note("{\"event\":\"heal_sent\",\"quarters\":%u}", healing); healing = 0; hold = now + 700;}
+    if (now < hold || !(mc.health > 0)) return;
+    int32_t want = std::clamp(int32_t(std::ceil(mc.health * 2 - 1e-3f)), 1, most); if (want == most && mc.absorption > 0) want += std::min(int32_t(mc.absorption * 2 + .5f), 120);   // yellow hearts are life over the most
+    if (want != life) keep(want);
+}
+static int hook(HMODULE gameLibrary) {
+    int placed = 0; auto say = [&](const char* name, bool good) {if (good) placed++; else note("{\"event\":\"missing\",\"name\":\"%s\"}", name);};
+    lifeBefore = control::runtime<int32_t (*)(int32_t, int32_t)>("rt_link_life"); say("rt_link_life", lifeBefore && replaceImport(gameLibrary, "rt_link_life", (void*)lifeOurs));
+    staminaBefore = control::runtime<uint32_t (*)(uint32_t, uint32_t)>("rt_stamina"); say("rt_stamina", staminaBefore && replaceImport(gameLibrary, "rt_stamina", (void*)staminaOurs)); return placed;
+}
+}

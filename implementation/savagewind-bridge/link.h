@@ -39,7 +39,9 @@ static void events() {
     for (; tail < head; tail++) {
         p::McEvent e; memcpy(&e, ring + p::kEventRingDataOff + (tail & (p::kEventRingEntries - 1)) * sizeof(e), sizeof(e));
         if (e.type == p::kEvSetTime && std::isfinite(e.a) && e.a >= 0) game::askedHour = e.a;
-        else note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
+        else if (e.type == p::kEvHitActor) actors::struck(e);
+        else if (e.type == p::kEvPlayerDied) {hearts::cause = e.flags; hearts::diedAt = GetTickCount64();}
+        else if (e.type != p::kEvSwing) note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
     }
     atom(t).store(tail, std::memory_order_release);
 }
@@ -53,6 +55,7 @@ static void typed() {
         done = n;
         if (kind == "key") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), 1, 0, 0}); push({p::kInKey, uint16_t(code), 0, 0, 0});}
         else if (kind == "down" || kind == "up") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), kind == "down", 0, 0});}
+        else if (kind == "click") {int b = 1; in >> b; push({p::kInMouseButton, uint16_t(b), 1, 0, 0}); push({p::kInMouseButton, uint16_t(b), 0, 0, 0});}
         else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
         else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
         else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}
@@ -90,7 +93,7 @@ static DWORD WINAPI worker(void*) {
         static uint32_t client = 0; if (const uint32_t pid = atom(h->mcPid).load(std::memory_order_acquire); alive && pid != client) {if (client) scene::gone(); client = pid; ground::restart = true;}
         if (alive != was) {was = alive; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
         if (alive) {
-            scene::turn();
+            scene::turn(); actors::turn(s.at, s.there);
             events(); typed();
             std::vector<p::InputEvent> inputs; {std::lock_guard g(control::inputLock); inputs.swap(control::inputs);}
             for (const auto& e : inputs) push(e);

@@ -1,0 +1,115 @@
+// The game's creatures near Link, for Minecraft: stand-ins that can be struck, bumped into and named.
+// ksys::act::BaseProcMgr keeps every running actor in job lists (layouts: the public decompilation, checked in the
+// running game): +0x90 the lists of 7 job types, 0x180 bytes each, of 16 lists of 0x18 bytes: previous, next, count.
+// A node: previous, next, the actor. Read by the bridge's own thread, which nothing of the game waits for: every
+// pointer is read safely, every walk is bounded, and an actor counts only while its id and class still match.
+#pragma once
+namespace actors {
+namespace p = botwcraft::proto;
+constexpr uint64_t kManager = 0x7001e937f8, kLists = 0x90, kLifeSlot = 0x2B8; constexpr float kRange = 96, kKeep = 112, kThingRange = 40, kThingKeep = 48;   // the game's units
+enum Kind {kNothing, kEnemy, kPerson, kAnimal, kThing};
+struct Tracked {uint64_t actor = 0, table = 0; uint32_t id = 0; int kind = 0, lifeAt = -1, life = 0, most = 0; char name[40]{}; float at[3]{}, yaw = 0, width = 1, height = 1.8f, distance = 0; bool boxed = false;};
+static std::mutex lock; static std::vector<Tracked> tracked;
+struct Head {uint64_t table, base, name; uint8_t rest[0x48]; uint32_t id; uint8_t state;};   // BaseProc's first fields
+static_assert(offsetof(Head, id) == 0x60);
+
+static int kindOf(const char* n) {
+    auto starts = [&](const char* s) {return !strncmp(n, s, strlen(s));}; const size_t length = strlen(n);
+    if (starts("Enemy_")) return kEnemy; if (starts("Npc_")) return kPerson; if (starts("Animal_")) return kAnimal;
+    if (length > 4 && !strcmp(n + length - 4, "_Far")) return kNothing;
+    for (auto s : {"Obj_Tree", "Kibako", "Barrel", "Obj_BarrelOld", "Item_CookSet"}) if (starts(s)) return kThing;
+    return !strcmp(n, "Pot") || strstr(n, "Pot_") ? kThing : kNothing;
+}
+// Where a class keeps its life: its own function for it is "add x0, x0, #N; ret".
+static int lifeAt(uint64_t table) {
+    static std::unordered_map<uint64_t, int> known; if (auto it = known.find(table); it != known.end()) return it->second;
+    uint64_t f = 0; uint32_t code[2]{}; int at = -1;
+    if (get(table + kLifeSlot, f) && get(f, code) && code[1] == 0xD65F03C0 && (code[0] & 0xFFC003FF) == 0x91000000) at = int(code[0] >> 10 & 0xFFF);
+    return known[table] = at;
+}
+static bool refresh(Tracked& t) {
+    Head h; if (!get(t.actor, h) || h.id != t.id || h.table != t.table || h.state == 3) return false;
+    float m[12], box[6]; if (!get(t.actor + control::kActorMatrix, m) || !get(t.actor + 0x500, box)) return false;
+    for (int k = 0; k < 3; k++) {t.at[k] = m[3 + 4 * k]; if (!std::isfinite(t.at[k]) || std::abs(t.at[k]) > 100000) return false;}
+    if (std::isfinite(m[2]) && std::isfinite(m[10]) && (m[2] != 0 || m[10] != 0)) t.yaw = std::atan2(-m[2], m[10]) * 57.29578f;
+    const float d[3]{box[3] - box[0], box[4] - box[1], box[5] - box[2]}; t.boxed = d[0] > .1f && d[1] > .1f && d[2] > .1f && d[0] < 40 && d[1] < 40 && d[2] < 40;
+    t.width = t.boxed ? std::clamp(std::min(d[0], d[2]), .3f, 8.f) : 1.f; t.height = t.boxed ? std::clamp(box[4], .3f, 16.f) : 1.8f;   // square, by the narrower side
+    if (t.kind == kThing) {t.width = std::clamp(t.width, .6f, 1.3f); t.height = std::clamp(t.height, .6f, 3.9f);}   // a trunk, not a crown
+    int life = 0; if (t.lifeAt >= 0 && get(t.actor + t.lifeAt, life) && life >= 0 && life < 1000000) {t.life = life; t.most = std::max(t.most, life);}
+    return true;
+}
+static void walk(const double* link, const std::vector<Tracked>& before, std::vector<Tracked>& out) {
+    uint64_t manager = 0, lists = 0; int32_t types = 0; std::unordered_map<uint64_t, bool> seen; struct List {uint64_t previous, next; int64_t count;}; static List all[7][16];
+    if (!get(kManager, manager) || !get(manager + kLists, lists) || !get(manager + kLists - 8, types) || types != 7 || !read(lists, all, sizeof(all))) return;
+    for (int t = 0; t < 7; t++) for (int l = 0; l < 16; l++) {
+        const uint64_t head = lists + t * 0x180 + l * 0x18; uint64_t node = all[t][l].next;
+        for (int n = 0; n < 4096 && node && node != head; n++) {
+            uint64_t link3[3]; if (!get(node, link3)) break; node = link3[1]; const uint64_t actor = link3[2];
+            if (!actor || actor == control::link || !seen.emplace(actor, true).second) continue;
+            Head h; Tracked a; if (!get(actor, h) || h.state == 3 || !read(h.name, a.name, sizeof(a.name) - 1)) continue;
+            for (char& c : a.name) if (c && (c < 33 || c > 126 || c == '"' || c == '\\')) c = 0;
+            a.kind = kindOf(a.name); if (!a.kind) continue;
+            a.actor = actor; a.table = h.table; a.id = h.id; a.lifeAt = lifeAt(h.table); auto old = std::find_if(before.begin(), before.end(), [&](auto& o) {return o.id == a.id && o.actor == actor;});
+            if (old != before.end()) a.most = old->most;
+            if (!refresh(a)) continue;
+            a.distance = float(std::hypot(a.at[0] - link[0], a.at[1] - link[1], a.at[2] - link[2])); const bool had = old != before.end();
+            if (a.distance <= (a.kind == kThing ? had ? kThingKeep : kThingRange : had ? kKeep : kRange)) out.push_back(a);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](auto& a, auto& b) {return a.distance < b.distance;}); if (out.size() > p::kMaxActors) out.resize(p::kMaxActors);
+}
+static void publish(const std::vector<Tracked>& list) {
+    auto table = reinterpret_cast<p::ActorTable*>(ipcBase + p::kOffActorTable); auto seq = std::atomic_ref(table->seq); const auto v = seq.load(std::memory_order_relaxed);
+    seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); uint32_t n = 0;
+    for (const auto& t : list) {
+        auto& r = table->actors[n++]; r = {}; const bool dead = t.kind == kEnemy && t.lifeAt >= 0 && !t.life; r.formId = t.id; r.flags = (t.kind == kEnemy ? uint32_t(p::kActorHostile) : 0u) | (dead ? uint32_t(p::kActorDead) : 0u);
+        if (!dead && t.kind != kThing && (t.kind != kAnimal || (t.boxed && t.width >= .6f && t.height >= .7f))) r.flags |= p::kActorSolid;   // a thing is in the ground's collision already
+        r.x = float(control::toMc(t.at[0], 0)); r.y = float(control::toMc(t.at[1], 1)); r.z = float(control::toMc(t.at[2], 2)); r.yaw = t.yaw; r.width = float(t.width / kScale); r.height = float(t.height / kScale);
+        r.healthFrac = t.most > 0 ? float(t.life) / float(t.most) : 1; const char* cut = strchr(t.name, '_'); snprintf(r.name, sizeof(r.name), "%s", t.kind != kThing && cut ? cut + 1 : !strncmp(t.name, "Obj_", 4) ? t.name + 4 : t.name);
+    }
+    table->count = n; seq.store(v + 2, std::memory_order_release);
+}
+// Who may have hurt Link: the enemy nearest to him, within 3.5 units.
+static bool nearest(uint32_t& id, char* name) {
+    std::lock_guard g(lock); for (const auto& t : tracked) if (t.kind == kEnemy && t.life > 0 && t.distance < 3.5f) {id = t.id; snprintf(name, 40, "%s", t.name); return true;} return false;
+}
+
+// ---- Steve's blows -------------------------------------------------------------------------------------------------------
+// An actor's damage manager (uking::dmg::DamageManagerBase) adds up what hits it in a frame, and the actor takes the sum
+// from its life by its own rules. A blow is added there as a plain hit of the game's.
+struct Manager {uint64_t table, a, b, actor, callbacks[2]; int32_t f30, f34; uint64_t table2; int32_t f40, damage, impact, least, type, rank, flags, kind, reaction;};
+static_assert(offsetof(Manager, f40) == 0x40 && offsetof(Manager, reaction) == 0x60);
+constexpr float kToGame = 3;   // the game's life for a point of Minecraft's damage
+struct Blow {uint32_t id; int amount; bool fire; uint64_t since;}; static std::vector<Blow> blows;
+static void struck(const p::McEvent& e) {
+    std::lock_guard g(lock); auto t = std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == e.formId;}); const int amount = std::max(1, int(std::lround(e.a * kToGame)));
+    const bool good = t != tracked.end() && t->kind != kPerson && t->kind != kThing && e.a > 0;   // people are not struck, as Link cannot either
+    note("{\"event\":\"struck\",\"id\":%u,\"name\":\"%s\",\"damage\":%.2f,\"amount\":%d,\"taken\":%d}", e.formId, t != tracked.end() ? t->name : "", e.a, amount, good); if (good && blows.size() < 64) blows.push_back({e.formId, amount, bool(e.flags & p::kHitFire), GetTickCount64()});
+}
+static uint64_t managerOf(const Tracked& t) {
+    static std::unordered_map<uint64_t, uint32_t> known; uint64_t m = 0; Manager x; auto fits = [&](uint32_t at) {return get(t.actor + at, m) && m && !(m & 7) && get(m, x) && x.actor == t.actor && x.table >> 32 == 0x70 && x.table2 >> 32 == 0x70 && x.reaction < 4096;};
+    if (auto it = known.find(t.table); it != known.end() && fits(it->second)) return m;
+    for (uint32_t at = 0x188; at < 0x1000; at += 8) if (fits(at)) {known[t.table] = at; note("{\"event\":\"damage_manager\",\"name\":\"%s\",\"at\":\"%x\",\"table\":%llu,\"reaction\":%d}", t.name, at, (unsigned long long)x.table, x.reaction); return m;}
+    return 0;
+}
+
+// The bridge's own thread.
+static void turn(const double* link, bool there) {
+    static uint64_t walked = 0, told = 0; const uint64_t now = GetTickCount64(); if (now - told < 33) return; told = now; std::vector<Tracked> next;
+    if (there) {
+        if (now - walked >= 250) {walked = now; std::vector<Tracked> before; {std::lock_guard g(lock); before = tracked;} walk(link, before, next);}
+        else {{std::lock_guard g(lock); next = tracked;} std::erase_if(next, [](auto& t) {return !refresh(t);}); for (auto& t : next) t.distance = float(std::hypot(t.at[0] - link[0], t.at[1] - link[1], t.at[2] - link[2]));}
+    }
+    publish(next); static uint64_t said = 0; if (there && now - said >= 2000) {said = now; int kinds[5]{}; for (auto& t : next) kinds[t.kind]++; note("{\"event\":\"actors\",\"enemies\":%d,\"people\":%d,\"animals\":%d,\"things\":%d,\"nearest\":\"%s\",\"distance\":%.1f,\"life\":%d}", kinds[1], kinds[2], kinds[3], kinds[4], next.empty() ? "" : next[0].name, next.empty() ? 0 : next[0].distance, next.empty() ? 0 : next[0].life);}
+    std::lock_guard g(lock); tracked.swap(next);
+}
+// Once a frame, on the game's thread: blows go into the managers of who they are for.
+static void frame() {
+    std::vector<std::pair<Blow, Tracked>> now; {std::lock_guard g(lock); for (auto& b : blows) for (auto& t : tracked) if (t.id == b.id) now.push_back({b, t}); blows.clear();}
+    for (auto& [b, t] : now) {
+        Head h; if (!get(t.actor, h) || h.id != t.id || h.table != t.table) continue; const uint64_t at = managerOf(t); if (!at) {note("{\"event\":\"no_manager\",\"name\":\"%s\"}", t.name); continue;}
+        auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.amount; if (m->rank < 1) {m->type = b.fire ? 0 : 17; m->rank = 1; m->f40 = b.fire ? 6 : 2;}
+        note("{\"event\":\"blow\",\"name\":\"%s\",\"amount\":%d,\"life\":%d}", t.name, b.amount, t.life);
+    }
+}
+}
