@@ -93,6 +93,7 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include <deque>
 #include "tick_clock.h"
 #include "control.h"
+#include "calls.h"
 #include "hud.h"
 #include "things.h"
 #include "scene.h"
@@ -155,7 +156,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
-    placed += control::hook(game) + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
+    placed += control::hook(game) + calls::hook(game) + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;

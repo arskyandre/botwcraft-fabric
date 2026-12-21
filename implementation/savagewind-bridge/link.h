@@ -58,6 +58,8 @@ static void typed() {
         else if (kind == "click") {int b = 1; in >> b; push({p::kInMouseButton, uint16_t(b), 1, 0, 0}); push({p::kInMouseButton, uint16_t(b), 0, 0, 0});}
         else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
         else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
+        else if (kind == "call") calls::asked(in);
+        else if (kind == "flag") {std::string name; in >> name; calls::later([=] {bool b = false; int32_t v = 0; const bool isBool = calls::flag(name.c_str(), b), isNumber = calls::flag(name.c_str(), v); note("{\"event\":\"flag\",\"name\":\"%s\",\"bool\":%d,\"number\":%d,\"known\":[%d,%d]}", name.c_str(), b, v, isBool, isNumber);});}
         else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}
         return;   // one line a turn: Minecraft opens its chat between two
     }
@@ -106,9 +108,9 @@ static DWORD WINAPI worker(void*) {
         if (now - said >= 1000) {
             said = now; float m[12]{}; int life = 0; if (uint64_t actor = control::link) {get(actor + control::kActorMatrix, m); get(actor + control::kActorLife, life);}
             const float linkYaw = std::atan2(-m[2], m[10]) * 57.29578f; p::McState mc{}; seqlock(at<p::McState>(p::kOffMcState), mc);
-            note("{\"event\":\"both\",\"frame\":%llu,\"there\":%d,\"hour\":%.3f,\"link\":[%.3f,%.3f,%.3f],\"sent\":[%.3f,%.3f,%.3f],\"mc_flags\":%u,\"mc_ack\":%u,\"teleport\":%u,\"steve\":[%.3f,%.3f,%.3f],\"mode\":%d,\"drives\":%llu,\"places\":%llu,\"error\":%.4f,\"worst\":%.4f,\"step_ms\":%.2f,\"delay_ms\":%.1f,\"look\":[%.1f,%.1f],\"link_yaw\":%.1f,\"link_state\":%u,\"life\":%d}",
+            note("{\"event\":\"both\",\"frame\":%llu,\"there\":%d,\"hour\":%.3f,\"link\":[%.3f,%.3f,%.3f],\"sent\":[%.3f,%.3f,%.3f],\"mc_flags\":%u,\"mc_ack\":%u,\"teleport\":%u,\"steve\":[%.3f,%.3f,%.3f],\"mode\":%d,\"calls\":%llu,\"drives\":%llu,\"places\":%llu,\"error\":%.4f,\"worst\":%.4f,\"step_ms\":%.2f,\"delay_ms\":%.1f,\"look\":[%.1f,%.1f],\"link_yaw\":%.1f,\"link_state\":%u,\"life\":%d}",
                  (unsigned long long)s.frame, s.there, s.hour, s.at[0], s.at[1], s.at[2], to[0], to[1], to[2], mc.flags, mc.teleportAck, stage.teleport, mc.x, mc.y, mc.z,
-                 mode, (unsigned long long)control::told.drives, (unsigned long long)control::told.places, control::told.error.load(), control::told.worst.exchange(0), control::told.step * 1000, tickClock::delayMs, control::yaw.load(), control::pitch.load(), linkYaw, control::linkState.load(), life);
+                 mode, (unsigned long long)calls::ticks, (unsigned long long)control::told.drives, (unsigned long long)control::told.places, control::told.error.load(), control::told.worst.exchange(0), control::told.step * 1000, tickClock::delayMs, control::yaw.load(), control::pitch.load(), linkYaw, control::linkState.load(), life);
         }
     }
 }
