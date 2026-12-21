@@ -5,6 +5,7 @@
 // the runtime's that the game's code calls. No file of Savage Wind or of the game is changed.
 // The game's memory is this program's own memory: an address of the game is a pointer, little-endian, 64 bits.
 #include <windows.h>
+#include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -18,6 +19,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
+#include <utility>
+#include <tuple>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -28,6 +33,8 @@ static std::string directory;
 static FILE* logFile = nullptr;
 static void note(const char* format, ...) {
     if (!logFile) return;
+    static std::mutex lock; std::lock_guard g(lock);
+    if (*format == '{') {static const uint64_t start = GetTickCount64(); fprintf(logFile, "{\"ms\":%llu,", (unsigned long long)(GetTickCount64() - start)); format++;}
     va_list args; va_start(args, format); vfprintf(logFile, format, args); va_end(args);
     fputc('\n', logFile); fflush(logFile);
 }
@@ -46,14 +53,14 @@ static bool read(uint64_t address, void* out, size_t size) {
     return address >= 0x10000 && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), out, size, &done) && done == size;
 }
 
-// Puts `ours` in place of one function that `library` takes from savagewind.exe. Gives the runtime's own function.
-static void* replaceImport(HMODULE library, const char* name, void* ours) {
+// Puts `ours` in place of one function that `library` takes from another (savagewind.exe). Gives the runtime's own function.
+static void* replaceImport(HMODULE library, const char* name, void* ours, const char* from = "savagewind.exe") {
     auto base = reinterpret_cast<uint8_t*>(library);
     auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
     auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
     if (!dir.Size) return nullptr;
     for (auto d = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); d->Name; d++) {
-        if (_stricmp(reinterpret_cast<char*>(base + d->Name), "savagewind.exe")) continue;
+        if (_stricmp(reinterpret_cast<char*>(base + d->Name), from)) continue;
         auto names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->OriginalFirstThunk);
         auto slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->FirstThunk);
         for (; names->u1.AddressOfData; names++, slots++) {
@@ -71,6 +78,7 @@ static void* replaceImport(HMODULE library, const char* name, void* ours) {
 }
 
 #include "game.h"
+#include "patch.h"
 #include "../botwcraft-fabric/protocol/botwcraft_protocol.h"
 // The game's metres to Minecraft's blocks: the same place in Minecraft's world as with the Cemu bridge.
 constexpr double kScale = 1.3, kAnchor[]{-1027.16809, 251.188492, 1812.87195}, kOrigin[]{0, 100, 0};
@@ -80,6 +88,14 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include "physics.h"
 #include "shapes.h"
 #include "ground.h"
+#include <deque>
+#include "tick_clock.h"
+#include "control.h"
+#include "hud.h"
+#include "things.h"
+#include "scene.h"
+#include "draw.h"
+#include "frame.h"
 #include "link.h"
 
 // A small stub before one of the runtime's functions: counts the call (and may run ours), then goes on into that
@@ -107,8 +123,8 @@ static void* stub(Watch* w) {
     return start;
 }
 static Watch watches[] = {
-    {"rt_vfr_update", nullptr, 0, 0, [](uint64_t) {game::frame();}},   // once per game frame, always on the same thread of the game's
-    {"rt_phys_tick", nullptr, 0, 0, physics::tick},     // each physics world, before its step
+    {"rt_vfr_update", nullptr, 0, 0, [](uint64_t) {game::frame(); control::frame(game::latest());}},   // once per game frame, always on the same thread of the game's
+    {"rt_phys_tick", nullptr, 0, 0, [](uint64_t world) {physics::tick(world); if (world == physics::worlds[0]) control::step(world);}},   // each physics world, before its step
 };
 
 extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
@@ -118,6 +134,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
     logFile = _fsopen((directory + "/bridge.log").c_str(), "w", 0x40 /* others may read it */);
     if (!GetEnvironmentVariableA("BOTWCRAFT_GAME_LIB", value, sizeof(value))) {note("BOTWCRAFT_GAME_LIB is not set"); return nullptr;}
     auto game = LoadLibraryA(value);
+    control::exe = GetModuleHandleA(nullptr);
     auto entry = game ? reinterpret_cast<sw::Entry>((void*)GetProcAddress(game, "swgame_tables")) : nullptr;
     if (!entry) {note("the game library did not load: %s (error %lu)", value, GetLastError()); return nullptr;}
     auto tables = entry();
@@ -134,6 +151,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
+    placed += control::hook(game) + frame::hook() + hud::hook(game, site(tables, "screen_mgr"));
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;

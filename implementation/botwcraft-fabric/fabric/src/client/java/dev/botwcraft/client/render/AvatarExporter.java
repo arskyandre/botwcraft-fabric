@@ -142,7 +142,7 @@ final class AvatarExporter implements SubmitNodeCollector {
 		this.atlas = atlas;
 		var player = minecraft.player;
 		Camera camera = minecraft.gameRenderer.mainCamera();
-		if (player == null || !camera.isDetached()) {
+		if (player == null) {   // in first person too: the body then only casts its shadow
 			this.sendEmpty(Proto.REN_AVATAR, false);
 			return;
 		}

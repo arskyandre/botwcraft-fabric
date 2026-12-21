@@ -1,7 +1,6 @@
 // The shared memory with Minecraft (../botwcraft-fabric/protocol/botwcraft_protocol.h), the same one as with the
 // Cemu bridge: the Minecraft mod does not know which of the two is on the other side.
-// So far: the time of day both ways, where Link stands (Minecraft puts Steve there) and the ground (ground.h). What
-// Minecraft draws is taken and not shown.
+// Here: the time of day both ways, where Steve and Link stand, input, the ground (ground.h) and what Minecraft draws (scene.h).
 #pragma once
 namespace link {
 namespace p = botwcraft::proto;
@@ -44,15 +43,18 @@ static void events() {
     }
     atom(t).store(tail, std::memory_order_release);
 }
-// Lines of lab/input.txt, each once: "<number> key <SDL scancode>" or "<number> text <words>", for tests.
+// Lines of lab/input.txt, each once: "<number> key <SDL scancode>", "down", "up", "text <words>" or "look <yaw> <pitch>", for tests.
 static void typed() {
-    static uint64_t checked = 0, done = 0; if (GetTickCount64() - checked < 100) return; checked = GetTickCount64();
+    static uint64_t checked = 0, done = 0; if (GetTickCount64() - checked < 50) return; checked = GetTickCount64();
     std::ifstream file(directory + "/input.txt"); std::string line;
     while (std::getline(file, line)) {
         std::istringstream in(line); uint64_t n = 0; std::string kind; in >> n >> kind;
         if (n <= done) continue;
         done = n;
         if (kind == "key") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), 1, 0, 0}); push({p::kInKey, uint16_t(code), 0, 0, 0});}
+        else if (kind == "down" || kind == "up") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), kind == "down", 0, 0});}
+        else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
+        else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
         else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}
         return;   // one line a turn: Minecraft opens its chat between two
     }
@@ -66,34 +68,44 @@ static DWORD WINAPI groundWorker(void*) {
 static DWORD WINAPI worker(void*) {
     if (!create()) return 0;
     CloseHandle(CreateThread(nullptr, 0, groundWorker, nullptr, 0, nullptr));
-    uint32_t teleport = 1; double sent[3]{1e9, 0, 0}; uint64_t said = 0, movedAt = 0; bool was = false;
-    for (;; Sleep(4)) {
+    uint64_t said = 0; bool was = false;
+    for (;; Sleep(2)) {
         auto now = GetTickCount64(); auto h = at<p::Header>(0); atom(h->botwHeartbeatMs).store(now, std::memory_order_release);
         auto s = game::latest(); double to[3];
         static bool kept = false;   // the game's data area once, for havok_layout.py
         if (s.there && !kept) {kept = true; const auto file = directory + "/main-data.bin"; if (!std::ifstream(file)) if (FILE* f = fopen(file.c_str(), "wb")) {fwrite(reinterpret_cast<void*>(game::dataAt), 1, game::dataSize, f); fclose(f);}}
         for (int i = 0; i < 3; i++) to[i] = (s.at[i] - kAnchor[i]) / kScale + kOrigin[i];
-        double moved = std::hypot(to[0] - sent[0], to[1] - sent[1], to[2] - sent[2]);
-        if (s.there && moved > .05 && now - movedAt >= 100) {std::copy_n(to, 3, sent); teleport++; movedAt = now;}
-        p::BotwState out{}; out.flags = s.there ? p::kBotwInGame : p::kBotwMenuOpen;
-        out.worldId = 1; out.collisionEpoch = ground::epoch; out.posX = sent[0]; out.posY = sent[1]; out.posZ = sent[2]; if (!s.there) {out.posX = out.posZ = 0; out.posY = 100;}
-        out.teleportSeq = teleport; out.viewportW = 1920; out.viewportH = 1080; out.gameHour = s.hour;
+        const int mode = control::mode; const auto stage = control::staged(); const auto applied = control::now();
+        p::BotwState out{}; out.flags = !s.there ? p::kBotwMenuOpen : mode == control::kOff ? p::kBotwInGame | p::kBotwMenuOpen : p::kBotwInGame;
+        out.worldId = 1; out.collisionEpoch = ground::epoch; out.posX = stage.at[0]; out.posY = stage.at[1]; out.posZ = stage.at[2]; out.teleportSeq = stage.teleport;
+        out.yaw = control::yaw; out.pitch = control::pitch; {static auto g = control::runtime<uint8_t*>("g_vk"); const auto w = g ? *reinterpret_cast<VkExtent2D*>(g + 0x3cc) : VkExtent2D{}; out.viewportW = w.width ? std::min(w.width, p::kMaxOverlayW) : 1920; out.viewportH = w.height ? std::min(w.height, p::kMaxOverlayH) : 1080;} out.gameHour = s.hour;
         auto to_ = at<p::BotwState>(p::kOffBotwState); auto seq = atom(to_->seq); auto v = seq.load(std::memory_order_relaxed);
         seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
         memcpy(reinterpret_cast<uint8_t*>(to_) + 4, reinterpret_cast<uint8_t*>(&out) + 4, sizeof(out) - 4); seq.store(v + 2, std::memory_order_release);
         static bool wasThere = false; if (s.there != wasThere) {wasThere = s.there; if (s.there) ground::restart = true;}   // another place, or the same loaded anew
         bool alive = atom(h->mcPid).load(std::memory_order_acquire) && now - atom(h->mcHeartbeatMs).load(std::memory_order_acquire) < 5000;
-        {std::lock_guard g(placeLock); std::copy_n(to, 3, place); placed = alive && s.there;}
-        if (alive != was) {was = alive; if (alive) ground::restart = true; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
+        {std::lock_guard g(placeLock); std::copy_n(mode == control::kLead && applied.valid ? applied.mc : to, 3, place); placed = alive && s.there;}
+        control::minecraftThere = alive;
+        // Another Minecraft starts anew; one that only stood still for a while (loading) goes on with what it already sent.
+        static uint32_t client = 0; if (const uint32_t pid = atom(h->mcPid).load(std::memory_order_acquire); alive && pid != client) {if (client) scene::gone(); client = pid; ground::restart = true;}
+        if (alive != was) {was = alive; note("{\"event\":\"minecraft\",\"connected\":%d}", alive);}
         if (alive) {
-            auto ring = base + p::kOffRenderRing;   // drawn things: taken, not shown yet
-            atom(*reinterpret_cast<uint64_t*>(ring + 0x40)).store(atom(*reinterpret_cast<uint64_t*>(ring)).load(std::memory_order_acquire), std::memory_order_release);
+            scene::turn();
             events(); typed();
+            std::vector<p::InputEvent> inputs; {std::lock_guard g(control::inputLock); inputs.swap(control::inputs);}
+            for (const auto& e : inputs) push(e);
+        }
+        frame::poll();
+        static uint64_t drawnSaid = 0; if (alive && now - drawnSaid >= 1000) {
+            drawnSaid = now; using draw::told; note("{\"event\":\"drawn\",\"frames\":%llu,\"huds\":%llu,\"solid\":%u,\"blended\":%u,\"cast\":%u,\"layers\":%u,\"sections\":%u,\"textures\":%u,\"vertices\":%u,\"messages\":%llu,\"mb\":%.1f,\"refused\":%llu,\"card_mb\":%.1f,\"host_mb\":%.1f,\"no_camera\":%llu,\"no_light\":%llu}",
+                (unsigned long long)told.frames, (unsigned long long)told.huds, told.solid.load(), told.blended.load(), told.cast.load(), told.layers.load(), scene::told.sections.load(), scene::told.textures.load(), scene::told.vertices.load(), (unsigned long long)scene::told.messages, scene::told.bytes / 1048576., (unsigned long long)scene::told.refused, scene::card.used / 1048576., scene::host.used / 1048576., (unsigned long long)frame::missed.noCamera, (unsigned long long)frame::missed.noLight);
         }
         if (now - said >= 1000) {
-            said = now; p::McState mc{}; seqlock(at<p::McState>(p::kOffMcState), mc);
-            note("{\"event\":\"both\",\"frame\":%llu,\"there\":%d,\"hour\":%.3f,\"link\":[%.3f,%.3f,%.3f],\"sent\":[%.3f,%.3f,%.3f],\"mc_flags\":%u,\"mc_ack\":%u,\"teleport\":%u,\"steve\":[%.3f,%.3f,%.3f]}",
-                 (unsigned long long)s.frame, s.there, s.hour, s.at[0], s.at[1], s.at[2], to[0], to[1], to[2], mc.flags, mc.teleportAck, teleport, mc.x, mc.y, mc.z);
+            said = now; float m[12]{}; int life = 0; if (uint64_t actor = control::link) {get(actor + control::kActorMatrix, m); get(actor + control::kActorLife, life);}
+            const float linkYaw = std::atan2(-m[2], m[10]) * 57.29578f; p::McState mc{}; seqlock(at<p::McState>(p::kOffMcState), mc);
+            note("{\"event\":\"both\",\"frame\":%llu,\"there\":%d,\"hour\":%.3f,\"link\":[%.3f,%.3f,%.3f],\"sent\":[%.3f,%.3f,%.3f],\"mc_flags\":%u,\"mc_ack\":%u,\"teleport\":%u,\"steve\":[%.3f,%.3f,%.3f],\"mode\":%d,\"drives\":%llu,\"places\":%llu,\"error\":%.4f,\"worst\":%.4f,\"step_ms\":%.2f,\"delay_ms\":%.1f,\"look\":[%.1f,%.1f],\"link_yaw\":%.1f,\"link_state\":%u,\"life\":%d}",
+                 (unsigned long long)s.frame, s.there, s.hour, s.at[0], s.at[1], s.at[2], to[0], to[1], to[2], mc.flags, mc.teleportAck, stage.teleport, mc.x, mc.y, mc.z,
+                 mode, (unsigned long long)control::told.drives, (unsigned long long)control::told.places, control::told.error.load(), control::told.worst.exchange(0), control::told.step * 1000, tickClock::delayMs, control::yaw.load(), control::pitch.load(), linkYaw, control::linkState.load(), life);
         }
     }
 }

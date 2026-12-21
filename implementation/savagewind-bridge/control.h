@@ -1,0 +1,302 @@
+// Steve leads: Minecraft's player walks, looks and fights, and the game follows him.
+//
+//  - Keyboard and mouse. Savage Wind takes them from SDL; the bridge stands before SDL_PollEvent and gives Minecraft
+//    what is Minecraft's (SDL's own key codes are the protocol's). While a screen or an event of the game's is up,
+//    everything stays Savage Wind's: its menus have a mouse pointer of their own.
+//  - The camera. The game's camera hands its look-at to the runtime once a frame (rt_lookat), before anything reads
+//    it; Steve's eyes are written there, so drawing, culling, weather and sound all have the same view.
+//  - Link's body. Before each physics step it is given the speed that brings it to Steve's place in that step, so it
+//    keeps its weight and pushes what it walks into. Too far behind, it is put there.
+//  - Link's stick. It follows Steve's steps, so that the game runs its own walk, run and crouch: enemies hear them.
+#pragma once
+namespace control {
+namespace p = botwcraft::proto;
+static HMODULE exe = nullptr; static bool known = false;   // known: this very build of savagewind.exe
+template <class F> static F runtime(const char* name) {return reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(exe, name)));}
+
+enum Mode {kOff = 0 /* no world, or a screen of the game's */, kFollow = 1 /* Steve is put where Link is */, kLead = 2};
+static std::atomic<int> mode{kOff}; static std::atomic<bool> wanted{true}, minecraftScreen{false}, minecraftThere{false};
+static std::atomic<int> screen{0};   // which of the game's own screens is up (bits), 0 none
+static std::atomic<float> yaw{0}, pitch{0}, sensitivity{.5f}; static std::atomic<bool> lookSet{false};
+
+// Link's own object (ksys::act::Actor; its fields in the public decompilation, checked in the running game).
+constexpr uint64_t kActorMatrix = 0x398, kActorLife = 0x848, kActorState = 0xCEC;
+enum State : uint32_t {kInAir = 2, kCrouching = 4, kLadder = 1 << 4, kWall = 1 << 7, kSwimming = 1 << 10, kGlider = 1 << 15, kRagdoll = 1 << 19, kRiding = 1 << 20, kHit = 1u << 31};
+constexpr uint32_t kNotDriven = kWall | kGlider | kRagdoll | kRiding;   // Link moves by himself in these, up to a leash
+static std::atomic<uint64_t> link{0}; static std::atomic<uint32_t> linkState{0};
+static void readLink() {
+    uint64_t info = 0, actor = 0; uint32_t bits = 0; char name[14]{}; uint64_t text = 0;
+    if (!get(game::playerInfo, info) || !get(info + 0x60, actor) || !get(actor + 0x10, text) || !read(text, name, 13) || memcmp(name, "GameROMPlayer", 13) || !get(actor + kActorState, bits)) {link = 0; linkState = 0; return;}
+    link = actor; linkState = bits;
+}
+
+// Where Steve is in this frame of the game: one sample for the body, the camera and what is drawn of him.
+struct Applied {bool valid = false; double feet[3]{}, mc[3]{}; float eyeHeight = 0; p::McState state{}; uint64_t frame = 0;};
+static std::mutex appliedLock; static Applied applied;
+static Applied now() {std::lock_guard g(appliedLock); return applied;}
+
+struct Stage {uint32_t teleport = 1; double at[3]{0, 100, 0}; bool waiting = false; uint64_t since = 0;};
+static std::mutex stageLock; static Stage stage;
+static Stage staged() {std::lock_guard g(stageLock); return stage;}
+static void put(const double* mc) {std::lock_guard g(stageLock); std::copy_n(mc, 3, stage.at); stage.teleport++; stage.waiting = true; stage.since = GetTickCount64();}
+
+static bool minecraft(p::McState& out) {
+    if (!ipcBase) return false;
+    auto from = reinterpret_cast<p::McState*>(ipcBase + p::kOffMcState);
+    for (int i = 0; i < 4; i++) {
+        auto first = std::atomic_ref(from->seq).load(std::memory_order_acquire); if (first & 1) continue;
+        memcpy(&out, from, sizeof(out)); std::atomic_thread_fence(std::memory_order_acquire);
+        if (first == std::atomic_ref(from->seq).load(std::memory_order_relaxed)) return out.seq != 0;
+    }
+    return false;
+}
+
+// ---- the game's screens ---------------------------------------------------------------------------------------------
+static int screensNow() {
+    using Ask = bool (*)();
+    static const Ask asks[]{runtime<Ask>("framepace_title_ui"), runtime<Ask>("framepace_loading_ui"), runtime<Ask>("framepace_menu_ui"), runtime<Ask>("framepace_map_ui"), runtime<Ask>("framepace_dialogue_ui"),
+                            runtime<Ask>("framepace_in_event"), runtime<Ask>("framepace_paused"), runtime<Ask>("framepace_quick_ui"), runtime<Ask>("framepace_dlc_ui"), runtime<Ask>("menu_is_open")};
+    int bits = 0; for (int i = 0; i < int(std::size(asks)); i++) if (asks[i] && asks[i]()) bits |= 1 << i;
+    return bits;
+}
+
+// Link is not seen while Steve leads: one of the factors of his opacity is kept at 0, which goes for what he wears and
+// carries too. The game sets it anew by itself; it is given back all the same.
+constexpr uint64_t kActorOpacity = 0x4F0;
+static void hideLink() {
+    static uint64_t hidden = 0; static float own = 1; const uint64_t actor = mode == kLead ? link.load() : 0;
+    if (hidden && hidden != actor) {if (hidden == link) *reinterpret_cast<float*>(hidden + kActorOpacity) = own; hidden = 0;}
+    if (!actor) return;
+    auto opacity = reinterpret_cast<float*>(actor + kActorOpacity); if (!hidden) {own = *opacity > 0 ? *opacity : 1; hidden = actor;} *opacity = 0;
+}
+
+// ---- once a frame, on the game's thread --------------------------------------------------------------------------------
+static double toMc(double v, int k) {return (v - kAnchor[k]) / kScale + kOrigin[k];}
+static double toGame(double v, int k) {return (v - kOrigin[k]) * kScale + kAnchor[k];}
+struct Told {std::atomic<uint64_t> drives{0}, places{0}; std::atomic<float> error{0}, worst{0}, step{1 / 60.f};};
+static Told told;
+static float lastPlace[3]{}; static bool lastKnown = false;
+static void frame(const game::Sample& s) {
+    static uint64_t followAt = 0, freeSince = 0; const uint64_t time = GetTickCount64(); readLink();
+    const int up = s.there ? screensNow() : 0; if (screen.exchange(up) != up) note("{\"event\":\"screens\",\"bits\":%d,\"frame\":%llu}", up, (unsigned long long)s.frame);
+    p::McState mc{}; const bool fresh = minecraft(mc) && (mc.flags & p::kMcInWorld) && minecraftThere;
+    if (fresh) {sensitivity = mc.sensitivity; minecraftScreen = mc.flags & p::kMcScreenOpen;}
+    double link[3]; for (int k = 0; k < 3; k++) link[k] = toMc(s.at[k], k);
+    int next = mode;
+    if (!s.there || !fresh) {next = kOff; freeSince = 0;}
+    else if (up) {next = kOff; freeSince = 0;}
+    else if (!freeSince) freeSince = time;
+    if (next == kOff && freeSince && time - freeSince > 100) {put(link); next = kFollow;}
+    if (next == kLead && !wanted) next = kFollow;
+    const auto st = staged(); const bool arrived = fresh && mc.teleportAck == st.teleport;
+    if (next == kFollow) {
+        const double away = std::hypot(link[0] - st.at[0], link[1] - st.at[1], link[2] - st.at[2]);
+        if (away > (wanted ? .5 : .05) && time - followAt >= (wanted ? 500u : 100u)) {put(link); followAt = time;}
+        else if (wanted && arrived) {next = kLead; lastKnown = false; tickClock::reset(); note("{\"event\":\"lead\",\"link\":[%.3f,%.3f,%.3f],\"steve\":[%.3f,%.3f,%.3f]}", link[0], link[1], link[2], mc.curX, mc.curY, mc.curZ);}
+    }
+    Applied a; a.frame = s.frame;
+    if (next == kLead) {
+        LARGE_INTEGER f; QueryPerformanceFrequency(&f); double feet[3], eye = 0, ticks = 0; p::McState used{};
+        if (tickClock::sample(mc, int64_t(s.qpc), f.QuadPart, feet, eye, used, ticks)) {
+            a.valid = true; a.state = used; a.state.flags = mc.flags; a.state.cameraMode = mc.cameraMode; a.state.cameraDistance = mc.cameraDistance; a.state.fovDeg = mc.fovDeg;
+            for (int k = 0; k < 3; k++) {a.mc[k] = feet[k]; a.feet[k] = toGame(feet[k], k);}
+            a.eyeHeight = float(eye * kScale);
+        }
+        // The game put Link elsewhere by itself (a warp, back from a fall into nothing): Steve goes there.
+        if (lastKnown) {
+            const double jump = std::hypot(s.at[0] - lastPlace[0], s.at[1] - lastPlace[1], s.at[2] - lastPlace[2]);
+            const double apart = a.valid ? std::hypot(s.at[0] - a.feet[0], s.at[1] - a.feet[1], s.at[2] - a.feet[2]) : 0;
+            if (jump > 4 && apart > 4) {note("{\"event\":\"moved_by_game\",\"jump\":%.2f,\"apart\":%.2f}", jump, apart); put(link); next = kFollow; a.valid = false;}
+        }
+        for (int k = 0; k < 3; k++) lastPlace[k] = float(s.at[k]);
+        lastKnown = true;
+    }
+    if (next != mode) note("{\"event\":\"mode\",\"was\":%d,\"now\":%d,\"screens\":%d,\"frame\":%llu}", mode.load(), next, up, (unsigned long long)s.frame);
+    mode = next; hideLink(); std::lock_guard g(appliedLock); applied = a;
+}
+
+// ---- Link's body, before the step of the world of solid things -----------------------------------------------------------
+constexpr uint64_t kMotion = 0x150, kLinear = kMotion + 0xE0, kPlace = physics::kTransform + 0x30, kSwept = kMotion + 0x60;
+static std::atomic<uint64_t> linkBody{0};
+static void step(uint64_t) {
+    static float before[3]{}, speed[3]{}; static bool drove = false; static uint64_t of = 0;
+    auto list = physics::solids(); if (!list) return;
+    uint64_t body = 0; for (const auto& b : list->bodies) if (b.filter >> 31 == 0 && (b.filter & 31) == 3) {body = b.entity; break;}
+    linkBody = body; const auto a = now(); float at[4];
+    if (!body || !get(body + kPlace, at)) {drove = false; return;}
+    if (drove && of == body) {   // how long the last step really was, from how far the body went
+        const float went = std::hypot(at[0] - before[0], at[2] - before[2]), v = std::hypot(speed[0], speed[2]);
+        if (v > 1.5f && went > 0) {const float dt = went / v; if (dt > .004f && dt < .05f) told.step = told.step + (dt - told.step) * .05f;}
+    }
+    drove = false; if (mode != kLead || !a.valid) return;
+    float to[3], d[3]; for (int k = 0; k < 3; k++) {to[k] = float(a.feet[k]); d[k] = to[k] - at[k];}
+    const float away = std::hypot(d[0], d[1], d[2]); told.error = away; told.worst = std::max(told.worst.load(), away);
+    if (!std::isfinite(away)) return;
+    auto velocity = reinterpret_cast<float*>(body + kLinear);
+    if ((linkState & kNotDriven) && !((linkState & kNotDriven) == kWall && !(linkState & kLadder)) && away < 25) return;
+    // Link faces where Steve looks: the body's turn, which the game takes for Link's in this same frame.
+    {
+        const float turn = -yaw / 57.29578f, sn = std::sin(turn), cs = std::cos(turn), sh = std::sin(turn / 2), ch = std::cos(turn / 2);
+        const float columns[12]{cs, 0, -sn, 0, 0, 1, 0, 0, sn, 0, cs, 0}, q[8]{0, sh, 0, ch, 0, sh, 0, ch};
+        memcpy(reinterpret_cast<void*>(body + physics::kTransform), columns, sizeof(columns)); memcpy(reinterpret_cast<void*>(body + kSwept + 0x20), q, sizeof(q));
+    }
+    if (away > .8f) {   // too far for one step: put there
+        auto place = reinterpret_cast<float*>(body + kPlace); auto swept = reinterpret_cast<float*>(body + kSwept);   // the centres of mass before and after the last step
+        for (int k = 0; k < 3; k++) {place[k] += d[k]; swept[k] += d[k]; swept[4 + k] += d[k]; velocity[k] = 0;}
+        told.places++; return;
+    }
+    const float dt = std::clamp(told.step.load(), .004f, .05f);
+    for (int k = 0; k < 3; k++) {speed[k] = d[k] / dt; velocity[k] = speed[k]; before[k] = at[k];}
+    drove = true; of = body; told.drives++;
+}
+
+// ---- the camera --------------------------------------------------------------------------------------------------------
+static float* fovFactor = nullptr; static float fovOwn = 1; static bool fovTaken = false;   // the runtime's factor for the game's field of view
+static float written[3]{}; static bool wrote = false;   // the eye last given to the game
+// Every camera of the game's comes by here: also those of the sun and the sky (at the world's origin, for their direction
+// alone) and of the maps from above (1001 units up). Moved with the rest, the sun's drew its shadow maps along Steve's
+// look. The view is the upright one near Link, or the one that still holds Steve's eyes.
+static bool isView(uint64_t camera) {
+    const auto a = now(); auto v = reinterpret_cast<const float*>(camera + 0x38);
+    if (!(std::abs(v[0]) + std::abs(v[1]) + std::abs(v[2]) > 1)) return false;
+    if (a.valid && !(std::hypot(v[0] - a.feet[0], v[1] - a.feet[1], v[2] - a.feet[2]) < 100)) return false;
+    return v[7] > .5f || (wrote && std::hypot(v[0] - written[0], v[1] - written[1], v[2] - written[2]) < .01f);
+}
+static void lookat(uint64_t camera) {
+    const auto a = now(); auto v = reinterpret_cast<float*>(camera + 0x38);   // eye, target, up
+    if (!lookSet && mode == kFollow) {   // Steve looks where the game's camera did
+        const float f[3]{v[3] - v[0], v[4] - v[1], v[5] - v[2]}, l = std::hypot(f[0], f[1], f[2]);
+        if (l > .01f) {yaw = std::atan2(-f[0], f[2]) * 57.29578f; pitch = -std::asin(std::clamp(f[1] / l, -1.f, 1.f)) * 57.29578f; lookSet = true;}
+    }
+    const bool lead = mode == kLead && a.valid;
+    if (fovFactor) {
+        if (lead && !fovTaken) {fovOwn = *fovFactor; fovTaken = true;}
+        if (lead && a.state.fovDeg > 5 && a.state.fovDeg < 160) *fovFactor = a.state.fovDeg / 50;   // a factor of the angle; the game's own is 50 degrees from top to bottom
+        else if (!lead && fovTaken) {*fovFactor = fovOwn; fovTaken = false;}
+    }
+    if (!lead) return;
+    float y = yaw / 57.29578f, x = pitch / 57.29578f; float forward[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)};
+    float up[3]{-std::sin(y) * std::sin(x), std::cos(x), std::cos(y) * std::sin(x)}, eye[3]{float(a.feet[0]), float(a.feet[1]) + a.eyeHeight, float(a.feet[2])};
+    if (a.state.cameraMode) {const float back = a.state.cameraMode == 2 ? -1.f : 1.f; for (int k = 0; k < 3; k++) {eye[k] -= forward[k] * back * a.state.cameraDistance * float(kScale); if (back < 0) forward[k] = -forward[k];}}
+    float reach = std::hypot(v[3] - v[0], v[4] - v[1], v[5] - v[2]); if (!(reach > 1 && reach < 100)) reach = 4;
+    for (int k = 0; k < 3; k++) {v[k] = eye[k]; v[3 + k] = eye[k] + forward[k] * reach; v[6 + k] = up[k]; written[k] = eye[k];}
+    wrote = true;
+}
+
+// ---- Link's stick and buttons ------------------------------------------------------------------------------------------
+enum Pad : uint64_t {kA = 1, kB = 2, kX = 4, kY = 8, kStickL = 0x10, kPlus = 0x400, kMinus = 0x800};
+static std::atomic<uint64_t> held{0};   // buttons of the game's held on the keyboard in play
+static void pad(uint64_t* buttons, int32_t* lx, int32_t* ly) {
+    const auto a = now(); if (mode != kLead || !a.valid) return;
+    const auto& s = a.state; *buttons |= held;
+    const double dx = s.curX - s.prevX, dz = s.curZ - s.prevZ, seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0; const float speed = float(std::hypot(dx, dz) / seconds);
+    const bool idle = s.flags & (p::kMcScreenOpen | p::kMcDead | p::kMcSwimming | p::kMcFlying | p::kMcClimbing);
+    if (lx && ly) *lx = *ly = 0;
+    // The crouch: the left stick is pressed when Steve's sneak and Link's crouch differ, for a tenth of a second.
+    static uint64_t toggled = 0; const uint64_t time = GetTickCount64(); const bool sneak = !idle && (s.flags & p::kMcSneaking);
+    if (sneak != bool(linkState & kCrouching) && time - toggled >= 500 && !(linkState & kInAir)) toggled = time;
+    if (time - toggled < 100) *buttons |= kStickL;
+    if (idle || !(speed > .2f && speed < 30)) return;
+    const float relative = std::atan2(float(-dx), float(dz)) - yaw / 57.29578f, push = std::min(1.f, speed / 4.317f) * 32767;
+    if (lx && ly) {*lx = int32_t(push * std::sin(relative)); *ly = int32_t(push * std::cos(relative));}
+    if (s.flags & p::kMcSprinting) *buttons |= kB;
+}
+// The runtime's answer to the game's nn::hid::GetNpadState: the place of the state is the call's first argument.
+static void (*padBefore)(uint64_t*) = nullptr;
+static void padOurs(uint64_t* cpu) {
+    const auto state = reinterpret_cast<uint8_t*>(cpu[0]); padBefore(cpu);
+    if (state) pad(reinterpret_cast<uint64_t*>(state + 8), reinterpret_cast<int32_t*>(state + 16), reinterpret_cast<int32_t*>(state + 20));
+}
+
+// ---- keyboard and mouse ------------------------------------------------------------------------------------------------
+enum : uint32_t {kKeyDown = 0x300, kKeyUp = 0x301, kText = 0x303, kMotionEvent = 0x400, kButtonDown = 0x401, kButtonUp = 0x402, kWheel = 0x403, kFocusLost = 0x20F};
+constexpr int kScanF8 = 65, kScanG = 10, kScanBackspace = 42;
+static std::mutex inputLock; static std::vector<p::InputEvent> inputs;   // for the bridge's own thread, which writes the ring
+static void give(p::InputEvent e) {std::lock_guard g(inputLock); if (inputs.size() < 4000) inputs.push_back(e);}
+static bool (*pollBefore)(void*) = nullptr; static bool (*relativeBefore)(void*, bool) = nullptr; static bool (*textBefore)(void*) = nullptr; static void* window = nullptr;
+static std::atomic<bool> relativeAsked{false};
+static bool taken[512]{}, buttonTaken[16]{};   // went down as Minecraft's: comes up as Minecraft's
+static float cursorX = 960, cursorY = 540;
+template <class T> static T field(const void* e, int at) {T v; memcpy(&v, static_cast<const uint8_t*>(e) + at, sizeof(T)); return v;}
+static float factor() {const float s = sensitivity * .6f + .2f; return s * s * s * 8.f * .15f;}
+// True: the event was Minecraft's (or the bridge's), and Savage Wind does not see it.
+static bool take(const void* e) {
+    const uint32_t type = field<uint32_t>(e, 0); const bool lead = mode == kLead, gui = minecraftScreen;
+    switch (type) {
+    case kKeyDown: case kKeyUp: {
+        const uint32_t code = field<uint32_t>(e, 24); const bool down = type == kKeyDown, again = field<uint8_t>(e, 37); if (code >= 512) return false;
+        if (code == kScanF8 && minecraftThere) {if (down && !again) {wanted = !wanted; note("{\"event\":\"f8\",\"wanted\":%d}", wanted.load());} return true;}
+        const uint64_t game = code == kScanG ? uint64_t(kA) : code == kScanBackspace ? uint64_t(kB) : 0;
+        if (!down) {
+            if (game) held &= ~game;
+            if (!taken[code]) return lead && game;
+            taken[code] = false; give({p::kInKey, uint16_t(code), 0, 0, 0}); return true;
+        }
+        if (!lead) return false;
+        if (game && !gui) {held |= game; return true;}
+        if (again && !gui) return true;
+        taken[code] = true; give({p::kInKey, uint16_t(code), 1, 0, 0}); return true;
+    }
+    case kText: {
+        if (!lead || !gui) return lead;
+        const char* text = field<const char*>(e, 24); if (!text) return true;
+        for (auto t = reinterpret_cast<const uint8_t*>(text); *t;) {   // UTF-8 to code points
+            uint32_t c = *t++; int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0; if (more) c &= 0x3F >> more;
+            while (more-- && (*t & 0xC0) == 0x80) c = c << 6 | (*t++ & 0x3F);
+            give({p::kInText, 0, int32_t(c), 0, 0});
+        }
+        return true;
+    }
+    case kMotionEvent: {
+        if (!lead) return false;
+        const float dx = field<float>(e, 36), dy = field<float>(e, 40);
+        if (gui) {
+            if (relativeAsked) {cursorX += dx; cursorY += dy;} else {cursorX = field<float>(e, 28); cursorY = field<float>(e, 32);}
+            give({p::kInCursor, 0, int32_t(cursorX), int32_t(cursorY), 0});
+        } else if (now().state.flags & p::kMcPointer) give({p::kInCursor, 1, int32_t(dx), int32_t(dy), 0});
+        else {yaw = yaw + dx * factor(); pitch = std::clamp(pitch + dy * factor(), -90.f, 90.f);}
+        return true;
+    }
+    case kButtonDown: case kButtonUp: {
+        const uint8_t b = field<uint8_t>(e, 24); if (b >= 16) return false;
+        if (type == kButtonUp) {if (!buttonTaken[b]) return false; buttonTaken[b] = false; give({p::kInMouseButton, b, 0, 0, 0}); return true;}
+        if (!lead) return false;
+        buttonTaken[b] = true; give({p::kInMouseButton, b, 1, 0, 0}); return true;
+    }
+    case kWheel: if (!lead) return false; give({p::kInScroll, 0, int32_t(field<float>(e, 28) * 120), 0, 0}); return true;
+    case kFocusLost: memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0}); return false;
+    default: return false;
+    }
+}
+static bool relative(void* w, bool on) {window = w; relativeAsked = on; return relativeBefore(w, mode == kLead ? !minecraftScreen : on);}
+static bool poll(void* e) {
+    // Whose the pointer is: hidden and held while Steve looks about, free in a screen of Minecraft's.
+    static int pointer = -1; const int want = mode == kLead ? (minecraftScreen ? 1 : 2) : 0;
+    if (window && want != pointer) {
+        if (pointer > 0 && !want) {memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0});}
+        pointer = want; relativeBefore(window, want == 2 || (!want && relativeAsked)); if (want == 1 && textBefore) textBefore(window);
+    }
+    while (pollBefore(e)) if (!take(e)) return true;
+    return false;
+}
+
+static void (*lookatBefore)(uint64_t) = nullptr;
+static void (*looked)(const float*) = nullptr;   // the camera as the game goes on with it (frame.h)
+static void lookatOurs(uint64_t camera) {lookatBefore(camera); if (!isView(camera)) return; lookat(camera); if (looked) looked(reinterpret_cast<float*>(camera + 0x38));}
+static int hook(HMODULE gameLibrary) {
+    int placed = 0; auto say = [&](const char* name, bool good) {if (good) placed++; else note("{\"event\":\"missing\",\"name\":\"%s\"}", name);};
+    lookatBefore = runtime<void (*)(uint64_t)>("rt_lookat"); say("rt_lookat", lookatBefore && replaceImport(gameLibrary, "rt_lookat", (void*)lookatOurs));
+    auto sdl = GetModuleHandleA("SDL3.dll");
+    pollBefore = reinterpret_cast<bool (*)(void*)>((void*)GetProcAddress(sdl, "SDL_PollEvent")); relativeBefore = reinterpret_cast<bool (*)(void*, bool)>((void*)GetProcAddress(sdl, "SDL_SetWindowRelativeMouseMode"));
+    textBefore = reinterpret_cast<bool (*)(void*)>((void*)GetProcAddress(sdl, "SDL_StartTextInput"));
+    say("SDL_SetWindowRelativeMouseMode", relativeBefore && replaceImport(exe, "SDL_SetWindowRelativeMouseMode", (void*)relative, "SDL3.dll"));
+    say("SDL_PollEvent", pollBefore && replaceImport(exe, "SDL_PollEvent", (void*)poll, "SDL3.dll"));
+    // Two things have no name to ask for: their places in this build of Savage Wind (its .buildid section).
+    static const uint8_t build[]{'R', 'S', 'D', 'S', 0xCF, 0xCE, 0x62, 0x78, 0x1F, 0xA3, 0xD3, 0x7C}; auto base = reinterpret_cast<uint8_t*>(exe);
+    known = !memcmp(base + 0x61001C, build, sizeof(build)); if (!known) note("{\"event\":\"unknown_build\"}");
+    if (known) fovFactor = reinterpret_cast<float*>(base + 0x6132C8);
+    say("field of view", known);
+    if (known) padBefore = reinterpret_cast<void (*)(uint64_t*)>(standBefore(base + 0x5D320, (void*)padOurs, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55}));
+    say("pad", padBefore); return placed;
+}
+}
