@@ -115,7 +115,9 @@ static void frame() {
     std::vector<std::pair<Blow, Tracked>> now; {std::lock_guard g(lock); for (auto& b : blows) for (auto& t : tracked) if (t.id == b.id) now.push_back({b, t}); blows.clear();}
     for (auto& [b, t] : now) {
         Head h; if (!get(t.actor, h) || h.id != t.id || h.table != t.table) continue; const uint64_t at = managerOf(t); if (!at) {note("{\"event\":\"no_manager\",\"name\":\"%s\"}", t.name); continue;}
-        auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.amount; if (m->rank < 1) {m->type = b.fire ? 0 : 17; m->rank = 1; m->f40 = b.fire ? 6 : 2;}
+        auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.amount; // As the game writes a blow of Link's sword (watched in the record of a struck Bokoblin), so that the creature
+        // takes it as one: the plain blow of another kind and the least priority took life and nothing else.
+        if (m->rank < 15) {m->type = 0; m->rank = 15; m->f40 = b.fire ? 6 : 0; m->flags |= 0x10000; m->kind = 2; *reinterpret_cast<int32_t*>(at + 0x7c) = b.amount; *reinterpret_cast<int32_t*>(at + 0x8c) = 0x10;}
         note("{\"event\":\"blow\",\"name\":\"%s\",\"amount\":%d,\"life\":%d}", t.name, b.amount, t.life);
     }
 }
