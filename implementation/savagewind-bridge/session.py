@@ -18,9 +18,10 @@ ROOT = pathlib.Path(__file__).resolve().parent
 LAB = pathlib.Path(os.environ.get('BOTWCRAFT_DATA') or ROOT / 'lab')      # start.py, for play: a folder of its own
 DLL = ROOT / 'build' / 'botwcraft_savagewind.dll'
 PORT = 47611
-HEADLESS = os.environ.get('BOTWCRAFT_HEADLESS') == '1'                      # for tests: no window
-HANDS_OFF = HEADLESS or os.environ.get('BOTWCRAFT_HANDS_OFF') == '1'        # for tests: no sound, and the mouse, keyboard and focus are left alone
 DISPLAY = os.environ.get('BOTWCRAFT_DISPLAY')                               # another display for this run: "2 NAME"
+AWAY = bool(DISPLAY) and ctypes.windll.user32.GetSystemMetrics(80) < int(DISPLAY.split()[0])   # that display is not connected: no window then, rather than one on the main display
+HEADLESS = AWAY or os.environ.get('BOTWCRAFT_HEADLESS') == '1'              # for tests: no window
+HANDS_OFF = HEADLESS or os.environ.get('BOTWCRAFT_HANDS_OFF') == '1'        # for tests: no sound, and the mouse, keyboard and focus are left alone
 
 
 def local(): return json.loads((ROOT / 'local.json').read_text(encoding='utf-8'))
@@ -93,7 +94,7 @@ class Game:
 
 def start(changes=None, extra=None, control=True):
     """Starts the game. local.json "settings" and `changes` are lines of savagewind.ini for the bridge's own copy."""
-    unseen = {**({'fullscreen': '0'} if HEADLESS else {}), **({'volume': '0.00'} if HANDS_OFF else {}), **({'display': DISPLAY} if DISPLAY else {})}
+    unseen = {**({'fullscreen': '0'} if HEADLESS else {}), **({'volume': '0.00'} if HANDS_OFF else {}), **({'display': DISPLAY} if DISPLAY and not AWAY else {})}
     prepare({'start_at_continue': '1', 'discord_rpc': '0', **local().get('settings', {}), **unseen, **(changes or {})})
     home = exe().parent
     env = dict(os.environ, SAVAGEWIND_GAME_LIB=str(DLL), BOTWCRAFT_DIR=LAB.as_posix(),

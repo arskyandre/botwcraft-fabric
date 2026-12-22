@@ -107,7 +107,8 @@ The time of day is one for both games. `/time set` in Minecraft changes it in Br
 - `local.json` beside the launcher: `"savagewind"` (where `savagewind.exe` is), `"settings"` (lines of `savagewind.ini` that
   differ while the mod runs, for example `{"fullscreen_mode": "borderless"}`), `"minecraft"` (a command that starts
   Minecraft, as a list).
-- Tested at 1920x1080 with a limit of 60 frames a second. Other rates are possible but hardly tried.
+- Tested at 1920x1080, mostly with a limit of 60 frames a second. Without a limit, one spot on the Great Plateau ran at
+  about 147 frames a second, against 157 for the game by itself (RTX 2060). Long play above 60 is hardly tried.
 
 ## What does not work yet
 

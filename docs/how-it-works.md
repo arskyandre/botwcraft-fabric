@@ -101,6 +101,9 @@ fixed point of the game's. Steve is 1.8 blocks tall, a little taller than Link.
 ### Time
 
 Nothing in the code assumes a frame rate. The game never waits for Minecraft: it takes the newest state there is.
+Minecraft makes one frame for each frame of the game. Its picture of the hand, the HUD and the screens has to go from the
+graphics card and back, so it is drawn at most 60 times a second (`-Dbotwcraft.draws`), and only the parts that changed
+are sent back to the card.
 
 ## Who is in control
 

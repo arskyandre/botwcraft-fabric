@@ -48,6 +48,10 @@ public final class BotwClient {
 	private static float eyeSmoothed;
 	private static long frameCounter;
 	private static int lastPacedSeq;
+	/** Pictures of the hand, the HUD and the screens a second, at most (0: one each frame): each goes from the card and back to it. */
+	private static final int DRAWS_A_SECOND = Integer.getInteger("botwcraft.draws", 60);
+	private static long nextDraw;
+	private static boolean drew;
 	private static boolean botwStalled;
 	private static int exporterErrors;
 
@@ -387,6 +391,25 @@ public final class BotwClient {
 		BotwCraft.LOG.info("BotwCraft: teleported to {} {} {}", x, y, z);
 	}
 
+	/** Nobody sees Minecraft's own window: the other game shows its picture. */
+	public static boolean unseen() {
+		return linked && windowHidden;
+	}
+
+	/** Whether this frame's picture is drawn. Asked once a frame; a rhythm, so that a game at 60 frames a second gets each one. */
+	public static boolean drawsNow() {
+		long now = System.nanoTime();
+		if (!linked || Minecraft.getInstance().level == null || DRAWS_A_SECOND <= 0) {
+			return drew = true;
+		}
+		long step = 1_000_000_000L / DRAWS_A_SECOND;
+		drew = now - nextDraw >= -2_500_000L;
+		if (drew) {
+			nextDraw = Math.max(nextDraw + step, now - step / 2);
+		}
+		return drew;
+	}
+
 	/** After GameRenderer.render(): report the player to BOTW and ship the overlay frame. */
 	public static void afterRender() {
 		if (!linked) {
@@ -485,7 +508,11 @@ public final class BotwClient {
 					BotwCraft.LOG.error("BotwCraft: world export failed", e);
 				}
 			}
-			FrameExporter.capture(minecraft);
+			if (drew) {
+				FrameExporter.capture(minecraft);
+			} else {
+				FrameExporter.ship();
+			}
 		}
 	}
 
@@ -494,16 +521,15 @@ public final class BotwClient {
 		if (!linked) {
 			return;
 		}
-		if (botwStalled && (BotwLink.botwStateSeq() >>> 1) == lastPacedSeq) {
-			return; // BOTW is paused (menu / alt-tab): don't block every frame waiting for it
-		}
-		botwStalled = false;
-		long deadline = System.nanoTime() + 25_000_000L;
+		// A game at 30 frames a second is waited for; one that stands still (a load, alt-tab) is not, but Minecraft does not run free either.
+		long deadline = System.nanoTime() + (botwStalled ? 12_000_000L : 45_000_000L);
 		// BotwState.seq advances by 2 per BOTW frame (odd while writing).
 		while ((BotwLink.botwStateSeq() >>> 1) == lastPacedSeq && System.nanoTime() < deadline) {
-			Thread.onSpinWait();
-			if (deadline - System.nanoTime() > 2_000_000L) {
-				Thread.yield();
+			try {
+				Thread.sleep(0, 500_000); // a fine timer on Windows: no core is kept busy with waiting
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
 			}
 		}
 		int seqNow = BotwLink.botwStateSeq() >>> 1;

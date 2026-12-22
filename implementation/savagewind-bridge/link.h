@@ -104,9 +104,13 @@ static DWORD WINAPI worker(void*) {
         p::BotwState out{}; out.flags = !s.there ? p::kBotwMenuOpen : mode == control::kOff ? p::kBotwInGame | p::kBotwMenuOpen : p::kBotwInGame;
         out.worldId = 1; out.collisionEpoch = ground::epoch; out.posX = stage.at[0]; out.posY = stage.at[1]; out.posZ = stage.at[2]; out.teleportSeq = stage.teleport;
         out.yaw = control::yaw; out.pitch = control::pitch; {static auto g = control::runtime<uint8_t*>("g_vk"); const auto w = g ? *reinterpret_cast<VkExtent2D*>(g + 0x3cc) : VkExtent2D{}; out.viewportW = w.width ? std::min(w.width, p::kMaxOverlayW) : 1920; out.viewportH = w.height ? std::min(w.height, p::kMaxOverlayH) : 1080;} out.gameHour = s.hour;
-        auto to_ = at<p::BotwState>(p::kOffBotwState); auto seq = atom(to_->seq); auto v = seq.load(std::memory_order_relaxed);
-        seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
-        memcpy(reinterpret_cast<uint8_t*>(to_) + 4, reinterpret_cast<uint8_t*>(&out) + 4, sizeof(out) - 4); seq.store(v + 2, std::memory_order_release);
+        // Once for each frame of the game: Minecraft makes one frame of its own for each (BotwClient.paceFrame). Where the game stands still, each 40 ms.
+        static uint64_t toldFrame = ~0ull; static auto toldAt = std::chrono::steady_clock::time_point{}; if (const auto t = std::chrono::steady_clock::now(); s.frame != toldFrame || t - toldAt >= std::chrono::milliseconds(40)) {
+            toldFrame = s.frame; toldAt = t;
+            auto to_ = at<p::BotwState>(p::kOffBotwState); auto seq = atom(to_->seq); auto v = seq.load(std::memory_order_relaxed);
+            seq.store(v + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release);
+            memcpy(reinterpret_cast<uint8_t*>(to_) + 4, reinterpret_cast<uint8_t*>(&out) + 4, sizeof(out) - 4); seq.store(v + 2, std::memory_order_release);
+        }
         static bool wasThere = false; if (s.there != wasThere) {wasThere = s.there; if (s.there) ground::restart = true;}   // another place, or the same loaded anew
         bool alive = atom(h->mcPid).load(std::memory_order_acquire) && now - atom(h->mcHeartbeatMs).load(std::memory_order_acquire) < 5000;
         {std::lock_guard g(placeLock); std::copy_n(mode == control::kLead && applied.valid ? applied.mc : to, 3, place); placed = alive && s.there;}

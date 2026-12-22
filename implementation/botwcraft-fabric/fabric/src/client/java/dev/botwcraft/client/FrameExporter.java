@@ -91,6 +91,11 @@ public final class FrameExporter {
 		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(color, captured.buffer, 0L, () -> captured.state = READY, 0);
 	}
 
+	/** A frame without a picture of its own: the last one may have arrived. */
+	public static void ship() {
+		shipReadyFrames();
+	}
+
 	/** Maps the newest finished readback and copies it into shared memory. */
 	private static void shipReadyFrames() {
 		Staging newest = null;

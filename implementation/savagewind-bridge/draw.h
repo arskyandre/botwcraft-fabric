@@ -72,7 +72,7 @@ static void record(void* what) {
         std::vector<VkImage> written;
         for (auto& u : j.uploads) {
             if (u.to) {VkBufferCopy c{u.from->at, u.to->at, u.bytes}; vkCmdCopyBuffer(cb, u.from->of->buffer, u.to->of->buffer, 1, &c); continue;}
-            if (std::find(written.begin(), written.end(), u.image->image) != written.end()) {barrier(cb); written.clear();}   // two writes to one image keep their order
+            if (!u.apart && std::find(written.begin(), written.end(), u.image->image) != written.end()) {barrier(cb); written.clear();}   // two writes to one image keep their order
             written.push_back(u.image->image); VkBufferImageCopy c{u.from->at, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {u.x, u.y, 0}, {u.w, u.h, 1}}; vkCmdCopyBufferToImage(cb, u.from->of->buffer, u.image->image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
         }
         barrier(cb);

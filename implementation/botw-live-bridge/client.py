@@ -115,7 +115,7 @@ def main():
     # The game's numbers of its weapons and armour (item_info.py): their attack and durability in Minecraft.
     import item_info
     info=None if own else item_info.ensure()
-    command=[str(JAVA),f'-Dfabric.dli.config={config}','-Dfabric.dli.env=client',*([f'-Dbotwcraft.actorNames={names}'] if names else []),*([f'-Dbotwcraft.itemInfo={info}'] if info else []),f'-Dbotwcraft.walkableDegrees={degrees:g}',f'-Dbotwcraft.climbSpeed={climb:g}',
+    command=[str(JAVA),f'-Dfabric.dli.config={config}','-Dfabric.dli.env=client',*([f'-Dbotwcraft.actorNames={names}'] if names else []),*([f'-Dbotwcraft.itemInfo={info}'] if info else []),f'-Dbotwcraft.walkableDegrees={degrees:g}',f'-Dbotwcraft.climbSpeed={climb:g}',*([f'-Dbotwcraft.draws={int(os.environ["BOTWCRAFT_DRAWS"])}'] if os.environ.get('BOTWCRAFT_DRAWS') else []),
         '-Dfabric.dli.main=net.fabricmc.loader.impl.launch.knot.KnotClient',
         '-Dbotwcraft.link=Local\\BotwCraft_v1','-Dbotwcraft.quitWithBotw=true',
         '-Dbotwcraft.startHidden=true',f'-Djava.io.tmpdir={tmp}','-Duser.language=en',

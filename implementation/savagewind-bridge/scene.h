@@ -89,7 +89,7 @@ static Tex texture(uint32_t w, uint32_t h, VkSampler sampler) {
 }
 
 // ---- the world as it is drawn --------------------------------------------------------------------------------------------
-struct Upload {Mem from, to; size_t bytes = 0; Tex image; bool fresh = false; int32_t x = 0, y = 0; uint32_t w = 0, h = 0;};
+struct Upload {Mem from, to; size_t bytes = 0; Tex image; bool fresh = false; int32_t x = 0, y = 0; uint32_t w = 0, h = 0; bool apart = false;};   // apart: touches nothing that an earlier one of this frame wrote
 struct Section {int32_t at[3]; Mem mem; uint32_t split = 0, count = 0;};   // split: vertices before it are opaque or cut out, those after it blended
 struct Still {std::vector<p::RenBatch> list; std::vector<p::RenVertex> rows;};   // the player's body standing: the computer's own copy (demo.h poses it)
 struct Batches {Mem mem; uint32_t count = 0; std::vector<p::RenBatch> list; double origin[3]{};};
@@ -219,7 +219,25 @@ static void overlay() {
     front = state.exchange(front, std::memory_order_acq_rel) & 3; if (front > 2) {front = 1; return;}
     const auto slot = *reinterpret_cast<p::OverlaySlotHdr*>(ipcBase + p::kOffOverlaySlotHdr + front * sizeof(p::OverlaySlotHdr));
     if (!slot.width || !slot.height || slot.width > p::kMaxOverlayW || slot.height > p::kMaxOverlayH) return;
-    if (pixels(ipcBase + p::kOffOverlayPixels + front * p::kOverlaySlotBytes, slot.width, slot.height, working.overlay, smooth, false, 0, 0) == kDone) overlayWaits = true;
+    // Only what is not as in the last picture goes to the card: most of it is empty, and much of the rest stands still.
+    static std::vector<uint8_t> last; const auto now = ipcBase + p::kOffOverlayPixels + front * p::kOverlaySlotBytes; const uint32_t w = slot.width, h = slot.height; const size_t line = size_t(w) * 4;
+    if (!working.overlay || working.overlay->w != w || working.overlay->h != h || last.size() != line * h) {
+        last.clear(); if (pixels(now, w, h, working.overlay, smooth, false, 0, 0) == kDone) {last.assign(now, now + line * h); overlayWaits = true;}
+        return;
+    }
+    constexpr uint32_t kBand = 32, kStep = 64; bool first = true;   // rows, and bytes along a row
+    for (uint32_t y = 0; y < h; y += kBand) {
+        const uint32_t rows = std::min(kBand, h - y); const size_t at = line * y; if (!memcmp(now + at, last.data() + at, line * rows)) continue;
+        size_t from = line, to = 0; for (uint32_t i = 0; i < rows; i++) {
+            const auto a = now + at + line * i, o = last.data() + at + line * i;
+            for (size_t k = 0; k < from; k += kStep) if (memcmp(a + k, o + k, std::min<size_t>(kStep, line - k))) {from = k; break;}
+            for (size_t k = (line - 1) / kStep * kStep; k + kStep > to; k -= kStep) {if (memcmp(a + k, o + k, std::min<size_t>(kStep, line - k))) {to = std::min(line, k + kStep); break;} if (!k) break;}
+        }
+        if (from >= to) continue;
+        const size_t wide = to - from; auto mem = take(host, wide * rows); if (!mem) {last.clear(); break;}   // all of it the next time
+        for (uint32_t i = 0; i < rows; i++) {memcpy(mem->data() + wide * i, now + at + line * i + from, wide); memcpy(last.data() + at + line * i + from, now + at + line * i + from, wide);}
+        queued.push_back({mem, nullptr, wide * rows, working.overlay, false, int32_t(from / 4), int32_t(y), uint32_t(wide / 4), rows, !first}); told.bytes += wide * rows; first = false; changed = overlayWaits = true;
+    }
 }
 static void entities() {
     static uint32_t seen = 0; static auto table = std::make_unique<p::WorldEntities>(); auto from = reinterpret_cast<p::WorldEntities*>(ipcBase + p::kOffWorldEntities); std::atomic_ref seq(from->seq);
