@@ -163,7 +163,10 @@ static void frame() {
         auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.impact >= 0 ? b.impact : b.strong ? b.amount * 3 / 2 : b.amount;
         // As the game writes a blow of Link's sword (watched in the record of a struck Bokoblin), so that the creature
         // takes it as one. The rank is how hard it is taken: 15 a flinch, 22 (the last of a combo, a charged one) off its feet.
-        const int rank = b.rank >= 0 ? b.rank : b.strong ? 22 : 15; if (m->rank < rank) {
+        // Skeletons (Stal Bokoblins, Moblins, Lizalfos) shrug off a flinch: only from 20 or so on do they fall apart and lose the
+        // skull, without which they cannot be killed. Any blow of a weapon does it in the game.
+        const size_t length = strlen(t.name); const bool bones = length > 12 && !strcmp(t.name + length - 12, "_Bone_Junior");
+        const int rank = b.rank >= 0 ? b.rank : b.strong || bones ? 22 : 15; if (m->rank < rank) {
             m->type = b.type >= 0 ? b.type : 0; m->rank = rank; m->f40 = b.fire ? 6 : rank >= 22 ? 2 : 0; m->flags |= 0x10000;
             // The larger record of the game's creatures says where the blow's place and push are read from. 9 (the game's own
             // for a blow kept back by Stasis): from the record itself, place +0x90, push +0x9C and +0xA8, throw +0xB4.
