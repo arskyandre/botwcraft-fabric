@@ -74,6 +74,7 @@ static void typed() {
         else if (kind == "blow") actors::asked(in);
         else if (kind == "hurt") {int quarters = 1, flags = 0; uint32_t by = 0; in >> quarters >> flags >> by; control::give({p::kInHurt, p::kHurtMelee, quarters * 250, int(by), flags});}
         else if (kind == "walls") {int yes = 1; in >> yes; walls::on = yes != 0;}
+        else if (kind == "dielike") {hearts::Codes c; in >> c.kind >> c.type >> c.rank >> c.f40; hearts::tried = c;}
         else if (kind == "steady") {int on = 1; in >> on; hearts::steady = on != 0;}
         else if (kind == "flag") {std::string name; in >> name; calls::later([=] {bool b = false; int32_t v = 0; const bool isBool = calls::flag(name.c_str(), b), isNumber = calls::flag(name.c_str(), v); note("{\"event\":\"flag\",\"name\":\"%s\",\"bool\":%d,\"number\":%d,\"known\":[%d,%d]}", name.c_str(), b, v, isBool, isNumber);});}
         else if (kind == "text") {std::string words; std::getline(in >> std::ws, words); for (char c : words) push({p::kInText, 0, c, 0, 0});}

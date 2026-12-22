@@ -23,9 +23,31 @@ static void taken() {
     if (steady && m.rank > kStagger) reinterpret_cast<actors::Manager*>(at)->rank = kStagger;
     std::lock_guard g(hitLock); hit = h;
 }
+// Steve's death as a last blow of the game's own, so that the game picks Link's death by its own rules: a creature's (he
+// sinks down on his hands), fire's (he staggers and falls), a shot's (he spins round), a blast's (off his feet). The rank
+// decides it: under 15 he does not react, and falls as from any cause. Every other cause has
+// the plain one, his life at 0, which the game shows by where he is (in water: the swimmer's).
+static std::atomic<uint64_t> dying{0};   // since when that blow is under way: his life is let go
+struct Codes {int16_t kind = 0, type = 0, rank = 0, f40 = 0;}; static std::atomic<Codes> tried{};   // tried: the lab's, for every cause
+static bool lastBlow() {
+    Codes c; actors::Manager m; if (!actors::linkManager(m)) return false;
+    switch (cause.load()) {
+        case p::kDeathAttack: c = {2, 5, 15, 0}; break;
+        case p::kDeathFire: c = {6, 9, 15, 0}; break;
+        case p::kDeathProjectile: c = {4, 6, 17, 1}; break;
+        case p::kDeathExplosion: c = {4, 6, 22, 1}; break;
+        default: return false;
+    }
+    if (const Codes t = tried; t.kind) c = t;
+    calls::later([c] {   // by the manager's own addDamage(kind, damage, impact, least, type, rank, f40); 400 quarters: more than any life
+        actors::Manager now; const uint64_t at = actors::linkManagerAt(); uint64_t add = 0; if (!actors::linkManager(now) || !get(now.table + 47 * 8, add) || add <= calls::kMain || add - calls::kMain > 0x2000000) return;
+        const uint64_t took = calls::call(uint32_t(add - calls::kMain), {at, uint64_t(c.kind), 400, 0, 0, uint64_t(c.type), uint64_t(c.rank), uint64_t(c.f40)});
+        actors::Manager then; get(at, then); note("{\"event\":\"last_blow\",\"took\":%d,\"damage\":%d,\"type\":%d,\"rank\":%d,\"kind\":%d,\"f40\":%d}", int(took & 1), then.damage, then.type, then.rank, then.kind, then.f40);
+    }); return true;
+}
 static int32_t (*lifeBefore)(int32_t, int32_t) = nullptr;
 static int32_t lifeOurs(int32_t was, int32_t next) {
-    const int32_t kept = lifeBefore(was, next); if (kept >= was || was <= 0 || was > 4096 || !guarding()) return kept;
+    const int32_t kept = lifeBefore(was, next); if (kept >= was || was <= 0 || was > 4096 || !guarding() || dying) return kept;
     taken(); owed += uint32_t(was - kept); refused++; note("{\"event\":\"hurt\",\"was\":%d,\"next\":%d}", was, kept); return was;
 }
 static uint32_t (*staminaBefore)(uint32_t, uint32_t) = nullptr;
@@ -82,7 +104,7 @@ static void frame() {
     const uint64_t actor = control::link, now = GetTickCount64(); uint64_t info = 0; float mostFloat = 0; int32_t life = 0; p::McState mc{};
     falls(now);
     if (!guarding() || !get(game::playerInfo, info) || !get(info + kMostLife, mostFloat) || !(mostFloat >= 4 && mostFloat <= 160) || !get(actor + control::kActorLife, life)) {of = 0; return;}
-    const int32_t most = int32_t(mostFloat + .5f);
+    const int32_t most = int32_t(mostFloat + .5f); if (life <= 0 || control::mode != control::kLead) dying = 0;
     if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; yellowNew = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
     if (life > known) {if (anew) anewAt = now; else {healing += uint32_t(life - known); if (life > most) yellowNew = std::min(life - most, 120);}}   // over his most life: yellow hearts
     known = life;
@@ -90,7 +112,8 @@ static void frame() {
     stamina(info, mc, now);
     if (!anew) food(actor);
     auto keep = [&](int32_t value) {*reinterpret_cast<int32_t*>(actor + control::kActorLife) = value; known = value;};
-    if (const uint64_t died = diedAt.exchange(0); died && now - died < 2000) {note("{\"event\":\"died\",\"cause\":%u,\"life\":%d}", cause.load(), life); keep(0); return;}   // Steve's death is Link's: the game plays its own
+    if (const uint64_t died = diedAt.exchange(0); died && now - died < 2000) {const bool blow = lastBlow(); note("{\"event\":\"died\",\"cause\":%u,\"life\":%d,\"blow\":%d}", cause.load(), life, blow); if (blow) dying = now; else keep(0); return;}   // Steve's death is Link's: the game plays its own
+    if (const uint64_t since = dying) {if (now - since > 700) {dying = 0; note("{\"event\":\"blow_refused\",\"life\":%d}", life); keep(0);} return;}
     if (const uint32_t q = owed.exchange(0)) {
         Hit h; {std::lock_guard g(hitLock); h = hit; hit = {};} uint32_t by = 0; float away = 0; hold = now + 700;
         if (h.by[0]) actors::named(h.by, by, away); else {char name[40]; actors::nearest(by, name);}
