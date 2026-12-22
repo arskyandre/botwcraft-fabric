@@ -106,6 +106,7 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include "runes.h"
 #include "saves.h"
 #include "swing.h"
+#include "arrows.h"
 #include "link.h"
 
 // A small stub before one of the runtime's functions: counts the call (and may run ours), then goes on into that
@@ -161,7 +162,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
-    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
+    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + arrows::hook() + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;

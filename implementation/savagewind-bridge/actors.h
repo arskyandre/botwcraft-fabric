@@ -44,24 +44,31 @@ static bool refresh(Tracked& t) {
     int life = 0; if (t.lifeAt >= 0 && get(t.actor + t.lifeAt, life) && life >= 0 && life < 1000000) {t.life = life; t.most = std::max(t.most, life);}
     return true;
 }
-static void walk(const double* link, const std::vector<Tracked>& before, std::vector<Tracked>& out) {
-    uint64_t manager = 0, lists = 0; int32_t types = 0; std::unordered_map<uint64_t, bool> seen; struct List {uint64_t previous, next; int64_t count;}; static List all[7][16];
+// Every running actor but Link, once: each(actor, its first fields, its name).
+template <class F> static void visit(F&& each) {
+    uint64_t manager = 0, lists = 0; int32_t types = 0; std::unordered_map<uint64_t, bool> seen; struct List {uint64_t previous, next; int64_t count;}; thread_local static List all[7][16];
     if (!get(kManager, manager) || !get(manager + kLists, lists) || !get(manager + kLists - 8, types) || types != 7 || !read(lists, all, sizeof(all))) return;
     for (int t = 0; t < 7; t++) for (int l = 0; l < 16; l++) {
         const uint64_t head = lists + t * 0x180 + l * 0x18; uint64_t node = all[t][l].next;
         for (int n = 0; n < 4096 && node && node != head; n++) {
             uint64_t link3[3]; if (!get(node, link3)) break; node = link3[1]; const uint64_t actor = link3[2];
             if (!actor || actor == control::link || !seen.emplace(actor, true).second) continue;
-            Head h; Tracked a; if (!get(actor, h) || h.state == 3 || !read(h.name, a.name, sizeof(a.name) - 1)) continue;
-            for (char& c : a.name) if (c && (c < 33 || c > 126 || c == '"' || c == '\\')) c = 0;
-            a.kind = kindOf(a.name); if (!a.kind) continue;
-            a.actor = actor; a.table = h.table; a.id = h.id; a.lifeAt = lifeAt(h.table); auto old = std::find_if(before.begin(), before.end(), [&](auto& o) {return o.id == a.id && o.actor == actor;});
-            if (old != before.end()) a.most = old->most;
-            if (!refresh(a)) continue;
-            a.distance = float(std::hypot(a.at[0] - link[0], a.at[1] - link[1], a.at[2] - link[2])); const bool had = old != before.end();
-            if (a.distance <= (a.kind == kThing ? had ? kThingKeep : kThingRange : had ? kKeep : kRange)) out.push_back(a);
+            Head h; char name[40]{}; if (!get(actor, h) || h.state == 3 || !read(h.name, name, sizeof(name) - 1)) continue;
+            for (char& c : name) if (c && (c < 33 || c > 126 || c == '"' || c == '\\')) c = 0;
+            each(actor, h, name);
         }
     }
+}
+static void walk(const double* link, const std::vector<Tracked>& before, std::vector<Tracked>& out) {
+    visit([&](uint64_t actor, const Head& h, const char* name) {
+            Tracked a; memcpy(a.name, name, sizeof(a.name));
+            a.kind = kindOf(a.name); if (!a.kind) return;
+            a.actor = actor; a.table = h.table; a.id = h.id; a.lifeAt = lifeAt(h.table); auto old = std::find_if(before.begin(), before.end(), [&](auto& o) {return o.id == a.id && o.actor == actor;});
+            if (old != before.end()) a.most = old->most;
+            if (!refresh(a)) return;
+            a.distance = float(std::hypot(a.at[0] - link[0], a.at[1] - link[1], a.at[2] - link[2])); const bool had = old != before.end();
+            if (a.distance <= (a.kind == kThing ? had ? kThingKeep : kThingRange : had ? kKeep : kRange)) out.push_back(a);
+    });
     std::sort(out.begin(), out.end(), [](auto& a, auto& b) {return a.distance < b.distance;}); if (out.size() > p::kMaxActors) out.resize(p::kMaxActors);
 }
 static void publish(const std::vector<Tracked>& list) {
