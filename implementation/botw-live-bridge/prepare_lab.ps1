@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$CheckpointSource)
-# For automatic runs only (docs/testing.md); playing needs none of this.
+# For automatic runs only (docs/cemu/testing.md); playing needs none of this.
 #
 # An automatic run loads a known save again and again. So that it never writes a save of yours, it runs Cemu with
 # the lab's own mlc01 (Cemu's --mlc). This script makes that folder once:

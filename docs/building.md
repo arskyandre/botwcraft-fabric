@@ -7,110 +7,87 @@ Everything is built on Windows 10 or 11, 64-bit. Nothing of the game is needed t
 | What | Used for | Notes |
 |---|---|---|
 | Git | getting the sources | |
-| Python 3.13 | the build scripts and the launcher | `pip install pillow` (and `numpy` for the test tools) |
-| MinGW-w64 `g++` with C++23 | the bridge's DLL | a recent MSYS2 or WinLibs build |
+| Python 3.13 | the launcher and the build scripts | `pip install pillow numpy` for the test scripts only |
+| MinGW-w64 `g++` with C++23 | the bridge's library | a recent MSYS2 or WinLibs build (GCC 13 or newer) |
 | `glslangValidator` | the bridge's shaders | in the Vulkan SDK, or MSYS2's `glslang` package |
 | JDK 25 | the Minecraft mod | for example Eclipse Temurin 25 |
-| Cemu 2.6, official Windows build | running the game | the bridge checks that it is this build |
-
-`ffmpeg` is optional (video of automatic test runs).
 
 ## 1. Get the sources
 
 ```powershell
-git clone <this repository> botw-minecraft
-cd botw-minecraft
+git clone <this repository> botwcraft
+cd botwcraft
 git clone https://github.com/KhronosGroup/Vulkan-Headers implementation/botw-live-bridge/vendor/Vulkan-Headers
 git -C implementation/botw-live-bridge/vendor/Vulkan-Headers checkout 9a0f3099c8a9607a7c0f3127d8abfdc19a93e8c5
 ```
 
-The Vulkan headers are only used to compile; `build.ps1` checks that revision.
+The Vulkan headers are only used to compile.
 
-## 2. Say where things are on your machine
+## 2. Build the bridge
 
-No path of any machine is written in the sources. Copy `implementation/botw-live-bridge/local.example.json` to
-`local.json` in the same folder and fill it in:
-
-| Key | What |
-|---|---|
-| `cemu` | your `Cemu.exe` (2.6) |
-| `game` | the game's `code/U-King.rpx` (the base game, as Cemu starts it) |
-| `jdk` | the JDK 25 folder; leave it out if `java` and `javac` 25 are on the PATH |
-| `gxx`, `glslang`, `ffmpeg` | the tools; leave one out to take it from the PATH |
-| `keep_my_graphic_packs` | `true` (the default): your graphic packs stay on when you play; see [playing](playing.md) |
-| `evidence` | optional: where automatic test runs write their records (default `runs/` in the project) |
-| `game_content` | optional: the game's `content` folders, the update's first; else the `content` beside `game`. The launcher reads the game's English names of its creatures there for Minecraft's death messages (`actor_names.py`, written to `lab/actor-names.json`; nothing goes into the project) |
-
-`local.json` is not in Git.
-
-## 3. Build the bridge and install it
-
-In PowerShell, in `implementation/botw-live-bridge`:
+In `implementation/savagewind-bridge`:
 
 ```powershell
-./build.ps1 -Install
+./build.ps1
 ```
 
-This compiles `build/botw_live_bridge.dll` and the shaders, runs the offline checks (`native_check.cpp`,
-`finite_patch_check.py`) and installs:
+`-Gxx` and `-Glslang` name the two tools when they are not on the PATH. This compiles the shaders into
+`build/shaders.h` and the library `build/botwcraft_savagewind.dll`. The game must be closed. (`build.sh` does the same
+from MSYS2's or Git's shell.)
 
-- `lab/botw_live_bridge.dll`, `lab/layer.json` and `lab/fixture/`: the bridge's working folder (`lab` is not in Git).
-- the graphic pack `pack/` into Cemu's data folder as `graphicPacks/NativeBridge`.
+## 3. Build the Minecraft mod
 
-Cemu must be closed. Nothing else of Cemu's is changed by the build: the pack is left switched off, and the
-launcher switches it on only for its own sessions.
-
-## 4. Build the Minecraft mod
-
-In the same folder:
+In `implementation/botwcraft-fabric/fabric`, with `JAVA_HOME` naming the JDK 25:
 
 ```powershell
-python -B setup_mod.py
-python -B mod_build.py
-```
-
-`setup_mod.py` is run once. It copies the mod's Gradle project to `implementation/botwcraft-fabric/retained` (not in
-Git) and runs Gradle there: Gradle downloads Minecraft 26.3, Fabric and the mod's libraries (about 1.2 GB, some
-minutes) and writes the launch files of the development client.
-
-`mod_build.py` is run after every change of the mod's Java sources. When something changed, it compiles the mod's
-sources again over a copy of that build with `javac` (seconds, no Gradle) and runs the offline collider check. The launcher starts Minecraft from
-this copy.
-
-If the mod's dependencies change (`gradle.properties`, `build.gradle`), move the `retained` folder away and run
-`setup_mod.py` again.
-
-A plain Gradle build also works and gives the mod's jar (`fabric/build/libs/botwcraft-0.1.2.jar`):
-
-```powershell
-cd implementation/botwcraft-fabric/fabric
 ./gradlew build
 ```
 
-The development launcher does not use that jar; it starts the development client. The release does (below).
+The first time, Gradle downloads Minecraft 26.3, Fabric and the mod's libraries (about 1.2 GB, some minutes). The mod is
+then `build/libs/botwcraft-<version>.jar`. Put it, with Fabric API, into the `mods` folder of a Fabric installation of
+Minecraft 26.3, as `HOW TO INSTALL.txt` describes in its Step 3.
+
+## 4. Play
+
+Double-click `implementation/savagewind-bridge/Play BotwCraft.bat`. See [playing](playing.md).
+
+## Working on the mod: the quick way
+
+Gradle takes half a minute for each change, and the jar has to be copied. For work on the mod there is a development
+client, in `implementation/botw-live-bridge` (it came with the Cemu bridge and serves both):
+
+1. Copy `local.example.json` to `local.json` there and fill in `jdk`. The entries about Cemu and the Wii U game are not
+   needed.
+2. Once: `python -B setup_mod.py`. It copies the Gradle project to `implementation/botwcraft-fabric/retained` (not in
+   Git), builds it and writes the start files of the development client.
+3. After every change: `python -B mod_build.py`. It compiles what changed with `javac` (seconds) and runs the collider's
+   offline check.
+4. In `implementation/savagewind-bridge/local.json`, name that client as the Minecraft to start:
+
+```json
+{
+  "savagewind": "C:/Games/Savage Wind/savagewind.exe",
+  "settings": {"fullscreen_mode": "borderless"},
+  "minecraft": ["python", "-B", "../botw-live-bridge/client.py", "start"]
+}
+```
+
+`Play BotwCraft.bat` then starts both games by itself, with no launcher in between. If the mod's dependencies change
+(`gradle.properties`, `build.gradle`), move `retained` away and run `setup_mod.py` again.
 
 ## A release
 
-A release is one zip for players: the bridge (DLL, layer file, fixture, the game's patches), the launcher
-`release/start.py` with the scripts it uses, a private copy of the Python that makes the zip (standard library only),
-the mod's jar, `HOW TO INSTALL.txt` and the licences. The player starts Minecraft 26.3 with Fabric, Fabric API and
-the jar from their own launcher, and `Play BOTWCraft.bat`, which starts Cemu with the bridge; the mod finds the bridge,
-opens its world and hides its window by itself. Nothing of the game, of Cemu or of Minecraft is in it.
+A release is one zip for players: the bridge's library, the launcher with a private copy of the Python that makes the
+zip (standard library only), the mod's jar, `HOW TO INSTALL.txt` and the licences. Nothing of the game, of Savage Wind
+or of Minecraft is in it.
 
-After `./build.ps1` and the Gradle build above, in `implementation/botw-live-bridge`:
+1. Set the version in `implementation/botwcraft-fabric/fabric/gradle.properties`.
+2. Build the bridge and the mod (2 and 3 above).
+3. In `implementation/savagewind-bridge`:
 
 ```powershell
 python -B release/make_release.py <a folder outside the project>
 ```
 
-To test a release without the player's saves, unpack it, put a `mlc01` with saves into its `bridge/lab` and start
-`Play BOTWCraft.bat` with `BOTWCRAFT_TEST=1` in the environment: Cemu then uses that `mlc01` and the secondary display.
-
-## 5. Play
-
-See [playing](playing.md).
-
-## What a build does not touch
-
-- Your game files, your saves and your shader caches.
-- Cemu's settings: only a session of the launcher changes them, and puts them back (see [playing](playing.md)).
+It refuses when a build is older than its sources, when the library needs a DLL that players do not have, and when a file
+names a folder of your machine. Unpack the zip and start it once as a player would before giving it to anyone.

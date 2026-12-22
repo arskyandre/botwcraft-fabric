@@ -1,110 +1,65 @@
-# Automatic test runs
+# Testing
 
-For people changing the code. To play, none of this is needed ([playing](playing.md)).
+A change is not done when it builds. It is run, and the pictures of the run are looked at: numbers alone have missed
+faults that anyone would see.
 
-A change of the bridge is checked by a **run**: `native_route.py` starts Cemu and Minecraft, loads a known save,
-does a **plan** (a list of steps with real keyboard and mouse input), takes pictures, stops everything it started
-and leaves a folder with what happened. Then a person looks at the pictures. Numbers alone have missed things that
-were plain on the screen.
+## Your own game is left alone
 
-All commands are run in `implementation/botw-live-bridge`.
+`session.py` and `start.py` never write into your saves or settings.
 
-## Checks without the game
+- Tests work in `lab/` beside the scripts: `lab/save` is copied once from your saves, `lab/savagewind.ini` is made from your
+  settings at each start. Playing works the same way in `play/`.
+- Savage Wind itself writes its log and its shader cache into its own folder, as it always does.
+- Start the game only through these scripts. `savagewind.exe` by itself, with whatever option, uses your real saves.
 
-```powershell
-./build.ps1                # compiles, then runs native_check.cpp and finite_patch_check.py
-python -B mod_build.py     # compiles the mod, then runs the collider check
-```
+## Environment
 
-`native_check.cpp` runs the bridge's geometry, region and lock bookkeeping on made-up data. It needs no game and no
-Cemu.
-
-## Setting up runs with the game (once)
-
-A run must never write into your own saves. It therefore starts Cemu with a save folder of its own (Cemu's `--mlc`
-option, `session.py start --private-saves`).
-
-**1. The test saves.** Make a save of the game you want runs to start from, and copy Cemu's
-`mlc01/usr/save` (the folder holding `00050000/101c9400/...`) somewhere. Then:
-
-```powershell
-./prepare_lab.ps1 -CheckpointSource <that copy>
-```
-
-This makes `lab/mlc01`: links to the installed game inside Cemu's own `mlc01` (nothing of the game is copied) and
-a copy of your save, plus `lab/pristine-save`, from which the save is put back before every run.
-
-More starting points go in `lab/saves/<name>` (same form) and are chosen with `BRIDGE_CHECKPOINT=<name>`.
-
-**2. The reference pictures.** A run finds its way from the title screen into the save by recognising three
-screens. Put your own captures of them in `lab/references/`: `title.png` (the title screen with Continue),
-`list.png` (the list of saves), `confirmation.png` (the question before loading). They are pictures of the game and
-therefore are not in this repository; take them once with the window size the runs use.
-
-**3. Optional.** `ffmpeg` in `local.json` for video of a run; `"evidence"` in `local.json` for where runs are kept
-(default: `runs/` in the project, which Git ignores).
-
-## A run
-
-```powershell
-$env:BRIDGE_KEYS = 'wait8 shot where cmd:/tp_@s_-75.81_89.45_70.66 wait3 shot'
-python -B native_route.py keys --evidence gameplay
-```
-
-`keys` is the plan most used: it does the words of `BRIDGE_KEYS` one after the other. Some words:
-
-| Word | What |
+| Variable | What |
 |---|---|
-| `waitN` | wait N seconds |
-| `shot` | a picture of the game's window |
-| `where` | the player's place, written to the record |
-| `cmd:TEXT` | a Minecraft command (`_` for a space) |
-| `hold:KEY:SECONDS` | hold a key (W A S D SPACE SHIFT CTRL ...) |
-| `look:DX:DY`, `aim:YAW:PITCH` | the mouse |
-| `mouse:left:SECONDS`, `mouse:right:SECONDS`, `wheel:N`, `1`..`9` | attack, use, the hotbar |
-| `F7`, `G`, `BACK`, `UP` `DOWN` `LEFT` `RIGHT`, `Q` `E` `Z` `C` `X` `Y` `TAB` `M` | keys for the game's screens (`G*3` = three taps) |
-| `set:NAME=VALUE` | writes `lab/NAME.txt` for the run (a switch of the bridge) |
-| `seek:NAME:UP`, `find:NAME`, `spawn:NAME:AHEAD:UP` | the game's objects: look at one, list them, ask for one |
-| `health`, `survival`, `creative`, `hurtN` | the player's state in Minecraft |
-| `rec`, `recstop` | start and stop a video of the window |
+| `BOTWCRAFT_DATA` | The folder to work in, instead of `lab` (the launcher sets it to `play`). |
+| `BOTWCRAFT_HANDS_OFF=1` | A run beside your own work: no sound, and the mouse, the keyboard and the window in front stay yours. |
+| `BOTWCRAFT_HEADLESS=1` | The same with no window at all. |
+| `BOTWCRAFT_DISPLAY="2 NAME"` | The display for this run, as `savagewind.ini` names it. |
 
-The full list is in the comment of `keys_plan` in `native_route.py`. `BRIDGE_START=title` stops at the title screen
-(the words go on from there); `BRIDGE_START=newgame` starts a new game.
+## The checks
 
-In a command, `_` is a space and `__` is one `_` (`cmd:/give_@s_minecraft:gold__ingot_4`).
+Each starts the game, does its test and closes it. Close your own game and Minecraft first.
 
-The game's menu, for tests of saving and loading: `F7 wait2 E wait2 G wait2 UP wait1 G` writes a save ("Save
-progress?" starts on Cancel), and `F7 wait2 E wait2 DOWN wait1 G wait3 G wait3 UP wait1 G wait25` loads the newest
-one. The mod's log then has lines beginning `BotwCraft: save`.
-
-Other plans (`python -B native_route.py -h`) are fixed tests of one thing each: `perf`, `swim`, `hits`, `water`,
-`blocks`, `fall`, and so on.
-
-## What a run leaves
-
-A folder `route-N` with, among others:
-
-| File | What |
+| Script | What it looks at |
 |---|---|
-| `NN-shot.png` | the pictures. **Look at them.** |
-| `keys.json`, `actions.json` | what the plan did and what it read |
-| `control.jsonl` | the bridge's events (claims, releases, the game's screens, gamepad buttons) |
-| `frames.jsonl.gz`, `poses.csv.gz` | per-frame traces |
-| `native.txt`, `log.txt`, `latest.log`, `console.log` | the logs of the DLL, of Cemu and of Minecraft |
-| `route-summary.json` | numbers of the run: collision stream, time per frame, what was sent |
-| `process.json`, `cleanup.json`, `settings-restored.json` | what was started, that it was stopped, that Cemu's settings are back |
+| `link_check.py` | Link's place and the time of day in Minecraft; `/time set` in the game. |
+| `ground_check.py` | The ground given to Minecraft lies under Link's feet. |
+| `lead_check.py` | Steve leads: Link's body and the camera follow him. |
+| `draw_check.py` | Minecraft's blocks in the game's picture. |
+| `shadow_check.py` | The game's shadow layers with Steve's camera and with the game's own. |
+| `rate_check.py 120` | Frame times at a limit: standing, turning, sprinting, beside enemies. |
+| `survey.py` | Writes down the passes of one frame. |
+| `peek.py` | Reads the running game's memory, for finding where things are. |
 
-## Rules of a run
+## The log and the words
 
-- **One session at a time.** A run refuses to start while a Cemu is running, and it only ever stops the processes
-  it started itself (it knows them by their exact identity, not by their name).
-- **Your Cemu is left as it was.** Settings are saved before and put back after, also when a run fails.
-- **Nothing is deleted.** Test tools send what they replace to the Windows recycle bin (`recycle.py`).
-- **Where the window goes.** `lab/background.txt` `1` puts a run's window on a second screen without sound, so the
-  machine can be used meanwhile.
+The bridge writes `lab/bridge.log` (`play/bridge.log` when playing), one JSON object a line, each with the milliseconds
+since the start and an `"event"`: `both` once a second (both players' places, who leads, the life), `mode`, `struck`,
+`hurt_sent`, `swing`, `tool`, `water`, `pouch_request` and so on.
 
-## Finding things in the game's program
+A test plays through the bridge, not through the real mouse and keyboard: lines written into the input file of the
+working folder are done by the bridge.
 
-`rpx_dis.py`, `rpx_q.py` and `actor_pack.py` read the game's program and actor files on your own disk
-(`game_update_rpx` and `game_content` in `local.json`; `rpx_dis.py` needs the Python package `capstone`). They only print; what they print about the game's code
-must not be committed, apart from the addresses and facts a patch needs.
+| Line | What |
+|---|---|
+| `key N`, `down N`, `up N` | a key for Minecraft (SDL's key codes) |
+| `mouse 1 1`, `mouse 1 0` | a mouse button down, up (1 left, 3 right) |
+| `look <yaw> <pitch>` | where Steve looks |
+| `text ...` | typed text, for a command in the chat |
+| `host N 1`, `host N 0` | a key as the real keyboard gives it, so also the game's own keys (G, F7, M) |
+
+`session.py`'s `do('press a')`, `do('shot name.png')` and `ask('teleport x y z')` go to Savage Wind's own debug port. Its
+picture of the game is taken before Minecraft's HUD is drawn on it.
+
+## Pitfalls that cost time
+
+- Give the test's Steve resistance (`/effect give @s resistance 600 4 true`): bees and wolves end tests.
+- Empty his hand first: a rune in the hand changes the view.
+- A full pouch takes no more weapons. A test that gives weapons should look at how many there are.
+- Teleport on or a little above the ground; under it, he falls.
+- Test the thing that was asked for, not something beside it, and run the old library once for the "before" picture.

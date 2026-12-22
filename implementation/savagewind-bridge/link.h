@@ -42,8 +42,9 @@ static void events() {
         else if (e.type == p::kEvHitActor) actors::struck(e);
         else if (e.type == p::kEvPlayerDied) {hearts::cause = e.flags; hearts::diedAt = GetTickCount64();}
         else if (e.type != p::kEvSwing) note("{\"event\":\"mc_event\",\"type\":%u}", e.type);
+        else if ((e.flags & 0xFF) == p::kSwingHeld) pouch::toolClass = e.weapon;
         // What a click of Minecraft's was on, for the log (the swing itself is Minecraft's): air, ground of the game's or a creature.
-        else if ((e.flags & 0xFF) != p::kSwingHeld) {
+        else {
             if ((e.flags & 0xFF) == p::kSwingActor) actors::clicked(e);
             if ((e.flags & 0xFF) == p::kSwingArrow || (e.flags & 0xFF) == p::kSwingArrowEffect) arrows::landed(e);
             if ((e.flags & 0xFF) <= p::kSwingSurface || ((e.flags & 0xFF) == p::kSwingActor && actors::isThing(e.formId))) swing::asked(e);

@@ -24,7 +24,8 @@ static void asked(const p::McEvent& e) {
     const float eye[3]{float(a.feet[0]), float(a.feet[1]) + a.eyeHeight, float(a.feet[2])}, at[3]{float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2))};
     float d[3]{at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]}; const float far_ = std::hypot(d[0], d[1], d[2]); if (!(far_ > .05f && far_ < 12)) return;
     std::lock_guard g(lock); sweep.id++; sweep.begun = 0; sweep.asked = GetTickCount64(); sweep.over = false;
-    const float before = std::min(1.2f, far_ * .9f), past = (e.flags & 0xFF) == p::kSwingAir ? -.4f : 0; for (int k = 0; k < 3; k++) {d[k] /= far_; sweep.from[k] = at[k] - d[k] * before; sweep.to[k] = at[k] + d[k] * past;}
+    // A thing's stand-in is a box about it, and the thing in it can be slimmer (a crate): on to its middle, or the blow ends before it.
+    const uint32_t on = e.flags & 0xFF; const float before = std::min(1.2f, far_ * .9f), past = on == p::kSwingAir ? -.4f : on == p::kSwingActor ? .8f : 0; for (int k = 0; k < 3; k++) {d[k] /= far_; sweep.from[k] = at[k] - d[k] * before; sweep.to[k] = at[k] + d[k] * past;}
 }
 // Once a frame, on the game's thread.
 static void tick() {

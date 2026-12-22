@@ -1,4 +1,4 @@
-"""Makes the release zip: BOTWCraft-<version>.zip, for players (docs/building.md, "A release").
+"""Makes the release zip: BOTWCraft-<version>.zip, for players (docs/cemu/building.md, "A release").
 
   python -B release/make_release.py <output folder>
 
@@ -52,7 +52,7 @@ def main():
     dll = BRIDGE / 'build/botw_live_bridge.dll'
     jar = MOD / f'fabric/build/libs/botwcraft-{v}.jar'
     for needed in (dll, BRIDGE / 'build/fixture/mesh.vert.spv', jar):
-        if not needed.exists(): raise SystemExit(f'Missing {needed}: build first (docs/building.md)')
+        if not needed.exists(): raise SystemExit(f'Missing {needed}: build first (docs/cemu/building.md)')
     # The DLL must not need MinGW's own DLLs, which a player does not have (build.ps1 links them in).
     imports = subprocess.run(['objdump', '-p', str(dll)], capture_output=True, text=True).stdout
     assert 'DLL Name' not in imports or not re.search(r'DLL Name: (libwinpthread|libstdc\+\+|libgcc)', imports), 'The DLL needs MinGW DLLs'

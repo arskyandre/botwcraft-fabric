@@ -83,6 +83,28 @@ static void hands(uint64_t m, uint64_t link) {
         make(*i); note("{\"event\":\"hand\",\"place\":%d,\"name\":\"%s\",\"value\":%d}", k, w.name, i->value);
     }
 }
+// A tool of Minecraft's in Steve's hand, while no weapon of the game's is: Link holds one of the game's of that kind, made
+// for him and in no pouch, so that an axe fells the game's trees and a pickaxe breaks its rocks (swing.h). It does not wear.
+static std::atomic<uint32_t> toolClass{0};   // from the mod: what kind of thing is in his main hand
+static const char* toolOf(uint32_t kind) {return kind == p::kWeaponBlade ? "Weapon_Sword_001" : kind == p::kWeaponAxe ? "Weapon_Lsword_032" : kind == p::kWeaponPick ? "Weapon_Lsword_031" : kind == p::kWeaponPierce ? "Weapon_Spear_001" : nullptr;}   // the traveller's sword, the woodcutter's axe, the sledgehammer, the traveller's spear
+static void tool(uint64_t m, uint64_t link) {
+    alignas(8) static uint8_t room[0x298]; static char has[64]{}; static uint64_t since = 0, quiet = 0, lacking = 0, changed = 0; static uint32_t kind = 0; const uint64_t now = GetTickCount64(); const auto& w = wants[0];
+    // One of the game's: hands() gives Link that one. But a pouch with no room for it never has it: then he borrows its like.
+    if (!w.name[0] || !w.open) lacking = 0; else if (!lacking) lacking = now;
+    const bool noRoom = lacking && now - lacking > 1500; if (w.name[0] && !noRoom) {if (!w.open) has[0] = 0; quiet = now + 300; return;}
+    if (kind != toolClass) {kind = toolClass; changed = now;}   // what is asked of the pouch comes a moment after this
+    const char* mine = toolOf(kind); std::string want = control::mode != control::kLead ? has : noRoom ? w.name : mine ? mine : ""; if ((w.open && !noRoom) || takeBy[0] || now < quiet || now - changed < 400) return;
+    if (want.rfind("Weapon_", 0) || want.size() < 10) want.clear();
+    if (want == has) {
+        if (!has[0]) return; const uint64_t actor = inHand(link, 0, has); if (actor) {*reinterpret_cast<int32_t*>(actor + kWeaponLife) = 5000; since = now;} else if (now - since > 3000) has[0] = 0;   // taken from him (a scene): made again
+        return;
+    }
+    if (want.empty()) {uint64_t none = 0; calls::call(kSwitch, {link, calls::kMain + kDefaultNames + 16 * p::kPouchSword, 30, 0xFFFFFFFF, reinterpret_cast<uint64_t>(&none)}); has[0] = 0; quiet = now + 500; note("{\"event\":\"tool\",\"name\":\"\"}"); return;}
+    // Made as the pouch's own are, from an item like those: a copy of one, with this name.
+    bool like = false; {Held g(m + kLock); items(m, [&](Item& i) {memcpy(room, &i, sizeof(room)); like = true; return false;});} if (!like) return;
+    auto& i = *reinterpret_cast<Item*>(room); i.node = {}; i.type = p::kPouchSword; i.use = want[7] == 'L' ? 1 : want[8] == 'p' ? 2 : 0; i.value = 5000; i.equipped = 1; i.nameAt = i.name; memset(i.name, 0, sizeof(i.name)); strncpy(i.name, want.c_str(), 63); memset(i.cook, 0, sizeof(i.cook));
+    make(i); strncpy(has, want.c_str(), 63); since = now; note("{\"event\":\"tool\",\"name\":\"%s\",\"no_room\":%d}", has, noRoom);
+}
 struct Clothes {char name[64]{}; bool open = false;}; static Clothes clothes[3];   // asked for, from the head down
 static void wear(uint64_t m, int type, const char* name) {
     if (type < p::kPouchHead || type > p::kPouchLower) return;
@@ -218,7 +240,7 @@ static void tick() {
     const uint64_t link = control::link, m = manager(), now = GetTickCount64(); const bool there = m && link && game::latest().there;
     if (!there) {if (of) {of = 0; publish(0);} return;}
     if (of != link) {of = link; pot.clear(); putAway = {}; for (auto& w : wants) w = {}; for (auto& t : takeBy) t = 0;}   // a load: other items
-    if (control::minecraftThere) {requests(m, link); hands(m, link); dress(m); take(link);}
+    if (control::minecraftThere) {requests(m, link); hands(m, link); tool(m, link); dress(m); take(link);}
     if (now - saidAt >= 100) {saidAt = now; publish(m);}
 }
 static int hook() {calls::each.push_back(tick); return 1;}

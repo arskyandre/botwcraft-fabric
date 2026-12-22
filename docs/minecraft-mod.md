@@ -57,14 +57,19 @@ swimming and climbing, projectiles, the window (hidden), the frame limiter, the 
 - Hearts tied to Link's hearts (the game's yellow hearts and stamina effects of dishes stay the game's own when Steve eats).
 - What the player carries goes with the game's saves (`save/BotwSaves`).
 - Link's inventory and Minecraft's are one (`item/`): the game's things are Minecraft items, counted once in both games.
-- Climbing the game's walls after a jump, at Minecraft's ladder speed unless set (`-Dbotwcraft.climbSpeed`, from `lab/climb-speed.txt`), and the game's stamina in the HUD.
+- Climbing the game's walls after a jump, at Minecraft's ladder speed unless set (`-Dbotwcraft.climbSpeed`), and the game's stamina in the HUD.
+- The game's names, numbers and icons, read from the player's own copy (`item/BotwGameFiles` with Savage Wind; the Cemu
+  launcher's files with Cemu).
 - Small changes for scenes of the game's (the player's model is exported while the game's camera is shown).
 
 Each change says in a comment why it was made. `git log` on this folder has the rest.
 
 ## How it is started
 
-Not from a Minecraft launcher: `client.py` starts the Fabric **development client** from the Gradle build, with
+**For players** it is a normal Fabric mod: its jar and Fabric API lie in the `mods` folder of an installation of the
+Minecraft Launcher, and it finds the running game by itself ([playing](playing.md)).
+
+**For work on it** `client.py` starts the Fabric **development client** from the Gradle build, with
 
 - `-Dbotwcraft.link=Local\BotwCraft_v1`: the shared memory's name,
 - `-Dbotwcraft.startHidden=true`: no window,

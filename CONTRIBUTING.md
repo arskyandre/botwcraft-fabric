@@ -15,8 +15,7 @@ The decisions so far:
   when a measured problem needs it, and its comment says why.
 - **One picture.** Minecraft's things are drawn inside the game's own frame, so the game lights and shadows them.
   A change of the drawing must keep that path.
-- **30 frames a second by default, but never assumed.** The bridge paces at the game's rate; no code may depend on
-  the number 30, so higher rates stay possible.
+- **No frame rate is assumed.** It is tested at 60; no code may depend on a number, so other rates stay possible.
 - **Scenes of the game** are shown with BOTW's camera and Minecraft's player model moving as Link.
 - **BOTW's items stay BOTW's** for now (weapons, food, rupees); the runes are Minecraft items.
 
@@ -27,7 +26,8 @@ The decisions so far:
 - Nothing of Minecraft's either: no jar, no assets. Gradle fetches Minecraft from Mojang.
 - What may be written down about the game: addresses and offsets in its program, names of its actors and bones,
   the meaning of its data, and patches we wrote ourselves.
-- Everything the mod needs from the game is read from the **running** game in the player's own Cemu.
+- Everything the mod needs from the game is read on the player's machine: from the **running** game, or from their own copy
+  in Savage Wind's `extracted` folder.
 - Pictures you draw for the mod must be your own work.
 
 ## No paths of your machine
@@ -40,15 +40,16 @@ by Git) through `local.py`. Before a commit, search your change for your user na
 Tools of this project do not delete files. What must go is moved to the Windows recycle bin (`recycle.py`), so a
 mistake can be undone. This holds for test tools, build scripts and anything a contribution adds.
 
-## Leave the player's Cemu as it was
+## Leave the player's game as it was
 
-The bridge runs in the player's own Cemu. Whatever a session changes there (settings, packs) it saves first and
-puts back afterwards, also when it fails. A contribution that touches the launcher must keep that true, and must
-never write into the player's saves in an automatic run (`--private-saves`).
+Nothing in Savage Wind's folder is changed: no file of the game, no setting, no save. The mod plays and tests on copies of
+its own (`play/`, `lab/`). A contribution that touches the launcher must keep that true.
+
+The earlier bridge for Cemu has its own way: whatever a session changes there it saves first and puts back afterwards.
 
 ## How a change is checked
 
-1. It builds: `./build.ps1`, `python -B mod_build.py`. The offline checks pass.
+1. It builds: `./build.ps1` for the bridge, `python -B mod_build.py` for the mod ([docs/building.md](docs/building.md)).
 2. An automatic run shows it works ([docs/testing.md](docs/testing.md)), and **you looked at the run's pictures**.
 3. Feel (how movement, the camera or a fight feels) is judged by a person playing, not by numbers. Do not tune in
    long loops against a number; make the change, check it shortly, and let it be played.
@@ -71,6 +72,6 @@ The project is under the MIT licence ([LICENSE](LICENSE)). What you contribute i
 
 ## Sources of knowledge
 
-The game's inner workings were learnt from [BetterVR](https://github.com/Crementif/BotW-BetterVR), the
-[BOTW decompilation](https://github.com/zeldaret/botw) (a Switch build: names and structures help, addresses do
+The game's inner workings were learnt from [Savage Wind Recomp](https://github.com/Revivedx/SavageWindRecomp)'s source, [BetterVR](https://github.com/Crementif/BotW-BetterVR), the
+[BOTW decompilation](https://github.com/zeldaret/botw) (of version 1.5.0 for Switch: names and structures help, addresses do
 not), [Cemu](https://github.com/cemu-project/Cemu)'s source, and by reading the game's program in memory.

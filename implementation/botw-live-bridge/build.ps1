@@ -19,7 +19,7 @@ try {
     }
     $gxx=From-Local "local.needed('gxx','g++')"
     $glslang=From-Local "local.needed('glslang','glslangValidator')"
-    if(-not (Test-Path "$Headers/include/vulkan/vulkan.h")){throw 'Vulkan-Headers are not in vendor/Vulkan-Headers (docs/building.md); or supply -Headers'}
+    if(-not (Test-Path "$Headers/include/vulkan/vulkan.h")){throw 'Vulkan-Headers are not in vendor/Vulkan-Headers (docs/cemu/building.md); or supply -Headers'}
     $revision=& python -B -c 'import launch,sys; r=launch.run(sys.argv[1:],check=True,capture_output=True,text=True); print(r.stdout.strip())' git -C $Headers rev-parse HEAD
     if($revision -ne '9a0f3099c8a9607a7c0f3127d8abfdc19a93e8c5'){throw 'Unexpected Vulkan-Headers revision (9a0f3099 is the pinned one)'}
     Run-Tracked @('python','-B','fixture.py','build/fixture')

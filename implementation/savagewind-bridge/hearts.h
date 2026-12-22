@@ -16,9 +16,9 @@ static bool guarding() {return control::wanted && control::minecraftThere && con
 // The blow Link is being given. How hard the game takes it is its rank: 22 and more throw him off his feet, where he lies
 // for a second or two while Steve stands. So it is kept at a stagger, and Steve is pushed the harder by Minecraft.
 constexpr int kStagger = 17, kThrows = 22; static std::atomic<bool> steady{true};   // steady: lab, "steady 0" for comparison
-struct Hit {char by[40]{}, with[40]{}; int rank = 0, type = 0;}; static std::mutex hitLock; static Hit hit;
+struct Hit {char by[40]{}, with[40]{}; int rank = 0, type = 0, kind = 0;}; static std::mutex hitLock; static Hit hit;
 static void taken() {
-    actors::Manager m; const uint64_t at = actors::linkManagerAt(); if (!actors::linkManager(m)) return; Hit h; h.rank = m.rank; h.type = m.type;
+    actors::Manager m; const uint64_t at = actors::linkManagerAt(); if (!actors::linkManager(m)) return; Hit h; h.rank = m.rank; h.type = m.type; h.kind = m.kind;
     auto name = [&](uint64_t o, char (&to)[40]) {if (!get(at + o, to)) to[0] = 0; to[39] = 0; for (char c : to) {if (!c) break; if (c < 32 || c > 126) {to[0] = 0; break;}}}; name(actors::kStriker, h.by); name(actors::kStrikerWeapon, h.with);
     if (steady && m.rank > kStagger) reinterpret_cast<actors::Manager*>(at)->rank = kStagger;
     std::lock_guard g(hitLock); hit = h;
@@ -123,9 +123,11 @@ static void frame() {
         Hit h; {std::lock_guard g(hitLock); h = hit; hit = {};} uint32_t by = 0; float away = 0; hold = now + 700;
         if (h.by[0]) actors::named(h.by, by, away); else {char name[40]; actors::nearest(by, name);}
         const auto thing = [&](const char* s) {return !strncmp(h.with, s, strlen(s));};
-        const auto kind = !by ? p::kHurtOther : strstr(h.with, "Arrow") || strstr(h.with, "Bow") ? p::kHurtProjectile : away > 12 || ((thing("Obj_") || thing("Item_") || thing("Enemy_")) && strcmp(h.with, h.by)) ? p::kHurtThrown : p::kHurtMelee;
+        // What burns (a camp's fire, a burning thing, his own clothes): Minecraft's fire, so that its fire protection counts.
+        const bool burns = h.kind == 6 && h.type == 9 && h.rank <= 0; if (burns) by = 0;
+        const auto kind = burns ? p::kHurtFire : !by ? p::kHurtOther : strstr(h.with, "Arrow") || strstr(h.with, "Bow") ? p::kHurtProjectile : away > 12 || ((thing("Obj_") || thing("Item_") || thing("Enemy_")) && strcmp(h.with, h.by)) ? p::kHurtThrown : p::kHurtMelee;
         control::give({p::kInHurt, uint16_t(kind), int(q) * 250, int(by), h.rank >= kThrows ? int(p::kHurtPowerAttack) : 0});
-        note("{\"event\":\"hurt_sent\",\"quarters\":%u,\"by\":%u,\"name\":\"%s\",\"with\":\"%s\",\"rank\":%d,\"type\":%d,\"kind\":%d,\"far\":%.1f}", q, by, h.by, h.with, h.rank, h.type, int(kind), away);
+        note("{\"event\":\"hurt_sent\",\"quarters\":%u,\"by\":%u,\"name\":\"%s\",\"with\":\"%s\",\"rank\":%d,\"type\":%d,\"way\":%d,\"kind\":%d,\"far\":%.1f}", q, by, h.by, h.with, h.rank, h.type, h.kind, int(kind), away);
     }
     if (std::abs(mc.maxHealth - most * .5f) > .01f) {if (now - askedMost >= 1000) {askedMost = now; control::give({p::kInMaxHealth, 0, most * 50, 0, 0});} return;}
     if (anew) {if (now - anewAt >= 300) {

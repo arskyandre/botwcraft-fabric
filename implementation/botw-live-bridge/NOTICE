@@ -1,7 +1,7 @@
-BOTW x Minecraft bridge: the native side (implementation/botw-live-bridge)
+BOTW x Minecraft bridge: the native side (implementation/savagewind-bridge and implementation/botw-live-bridge)
 
-This folder contains work adapted from, or learnt from, the projects below. Their licence texts are kept beside this
-file. No file of the game, of Cemu or of Minecraft is redistributed here.
+These folders contain work adapted from, or learnt from, the projects below. Their licence texts are kept beside this
+file. No file of the game, of Savage Wind Recomp, of Cemu or of Minecraft is redistributed here.
 
 
 SkyCraft, by chasmlol (MIT; LICENSE-SkyCraft)
@@ -18,6 +18,16 @@ https://github.com/chasmlol/SkyCraft, revision bfcaf178524b92c2cdeb88e4ce0f13ef9
   its names changed and fields added; it is included directly.
   The Minecraft mod in ../botwcraft-fabric (BotwCraft) is an adapted, renamed copy of SkyCraft's mod; see its
   own LICENSE, which is SkyCraft's.
+
+
+Savage Wind Recomp, by Revivedx and contributors (MIT; LICENSE-SavageWindRecomp)
+https://github.com/Revivedx/SavageWindRecomp, 0.6.0-alpha.6
+
+  ../savagewind-bridge/gamelib.h
+                     the layout of what the runtime and the game library hand each other, after its
+                     runtime/gamelib.h and runtime/cpu.h
+  The bridge is loaded by Savage Wind Recomp in the way it offers (SAVAGEWIND_GAME_LIB). Savage Wind Recomp itself is
+  not included, nor anything it makes from the player's copy of the game.
 
 
 BetterVR, by Crementif (MIT; LICENSE-BetterVR)
@@ -44,7 +54,7 @@ vkroots (Apache-2.0 OR MIT; LICENSE-vkroots-Apache-2.0)
 Vulkan-Headers, by The Khronos Group (Apache-2.0 OR MIT)
 https://github.com/KhronosGroup/Vulkan-Headers, v1.4.328, revision 9a0f3099c8a9607a7c0f3127d8abfdc19a93e8c5
 
-  Needed to compile only. Not in this repository: docs/building.md says how to fetch it.
+  Needed to compile only. Not in this repository: docs/cemu/building.md says how to fetch it.
 
 
 WiiXLaunch-BotW, by Bladesaw Studios (GPL v3; LICENSE-WiiXLaunch, kept for reference)
@@ -71,8 +81,9 @@ https://github.com/cemu-project/Cemu, v2.6
 
 The game
 
-  The bridge is made for The Legend of Zelda: Breath of the Wild, Wii U, US version, update v208. It holds
-  addresses and offsets of that program, names of its actors and bones, and patches written for it. It holds no
-  part of the program itself and none of the game's assets. A copy of the game the player owns is needed to play.
+  The bridges are made for The Legend of Zelda: Breath of the Wild: Switch, version 1.9.0 (savagewind-bridge), and
+  Wii U, US version, update v208 (botw-live-bridge). They hold
+  addresses and offsets of those programs, names of its actors and bones, and patches written for it. They hold no
+  part of the programs themselves and none of the game's assets. A copy of the game the player owns is needed to play.
 
 This project is not affiliated with Nintendo, Mojang, Microsoft, the Cemu project or any project named above.

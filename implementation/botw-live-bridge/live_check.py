@@ -2,7 +2,7 @@
 
 python live_check.py --seconds 12
 python live_check.py --summary <a run's folder>
-Menu references are the tester's own screenshots of the game's screens (lab/references, docs/testing.md).
+Menu references are the tester's own screenshots of the game's screens (lab/references, docs/cemu/testing.md).
 """
 import argparse
 import hashlib

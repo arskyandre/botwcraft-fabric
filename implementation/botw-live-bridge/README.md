@@ -12,10 +12,10 @@ patches, and the Python launcher.
 
 Before the first build, copy `local.example.json` to `local.json` and fill it in.
 
-- [Building](../../docs/building.md)
-- [Playing](../../docs/playing.md)
-- [How it works](../../docs/how-it-works.md)
-- [What each file does](../../docs/bridge-source.md)
-- [Automatic test runs](../../docs/testing.md)
+- [Building](../../docs/cemu/building.md)
+- [Playing](../../docs/cemu/playing.md)
+- [How it works](../../docs/cemu/how-it-works.md)
+- [What each file does](../../docs/cemu/bridge-source.md)
+- [Automatic test runs](../../docs/cemu/testing.md)
 
 `lab/` (made by the build, not in Git) is the bridge's working folder. Credits and licences: [NOTICE](NOTICE).
