@@ -79,11 +79,11 @@ public final class BotwGameFiles {
 
 	/** The game's files: extracted/romfs beside the program the bridge runs in, or null. */
 	private static Path folder() {
-		String program = ProcessHandle.of(BotwLink.botwPid()).flatMap(p -> p.info().command()).orElse(null);
-		if (program == null || Path.of(program).getParent() == null) {
+		Path program = BotwLink.botwProgram();
+		if (program == null || program.getParent() == null) {
 			return null;
 		}
-		Path files = Path.of(program).getParent().resolve("extracted").resolve("romfs");
+		Path files = program.getParent().resolve("extracted").resolve("romfs");
 		return Files.isDirectory(files) ? files : null;
 	}
 

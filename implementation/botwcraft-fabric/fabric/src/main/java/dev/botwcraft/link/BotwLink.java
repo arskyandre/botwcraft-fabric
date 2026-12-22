@@ -161,6 +161,33 @@ public final class BotwLink {
 		}
 	}
 
+	/**
+	 * The program the other game runs in, or null. Asked of Windows here: Java's own ProcessHandle.info() keeps 64 KB on
+	 * the stack for the name, more than the JVM leaves free there, and Minecraft was gone without a word.
+	 */
+	public static java.nio.file.Path botwProgram() {
+		Linker linker = Linker.nativeLinker();
+		SymbolLookup k32 = SymbolLookup.libraryLookup("kernel32", Arena.global());
+		try (Arena arena = Arena.ofConfined()) {
+			var open = linker.downcallHandle(k32.find("OpenProcess").orElseThrow(), FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT));
+			var name = linker.downcallHandle(k32.find("QueryFullProcessImageNameW").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+			var close = linker.downcallHandle(k32.find("CloseHandle").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
+			MemorySegment process = (MemorySegment) open.invokeExact(0x1000, 0, botwPid); // PROCESS_QUERY_LIMITED_INFORMATION
+			if (process.address() == 0) {
+				return null;
+			}
+			int most = 4096;
+			MemorySegment text = arena.allocate(2L * most), length = arena.allocate(JAVA_INT);
+			length.set(JAVA_INT, 0, most);
+			int good = (int) name.invokeExact(process, 0, text, length);
+			int closed = (int) close.invokeExact(process);
+			return good == 0 ? null : java.nio.file.Path.of(text.getString(0, StandardCharsets.UTF_16LE));
+		} catch (Throwable t) {
+			BotwCraft.LOG.warn("BotwCraft: the other game's program was not found", t);
+			return null;
+		}
+	}
+
 	/** QueryPerformanceCounter: the same clock BOTW reads, so tick timestamps line up across processes. */
 	public static synchronized long qpc() {
 		try {

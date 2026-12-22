@@ -314,6 +314,17 @@ static void padOurs(uint64_t* cpu) {
 // ---- keyboard and mouse ------------------------------------------------------------------------------------------------
 enum : uint32_t {kKeyDown = 0x300, kKeyUp = 0x301, kText = 0x303, kMotionEvent = 0x400, kButtonDown = 0x401, kButtonUp = 0x402, kWheel = 0x403, kFocusLost = 0x20F};
 constexpr int kScanF8 = 65, kScanG = 10, kScanBackspace = 42;
+// The game's buttons that keep a key while Steve leads: keys Minecraft leaves free. 0: no key of the game's.
+static uint64_t keyOf(uint32_t code) {
+    switch (code) {
+    case kScanG: return kA; case kScanBackspace: return kB;
+    case 64: return kPlus;                     // F7: the game's menu
+    case 16: return kMinus;                    // M: its map
+    case 11: return 0x8000;                    // H: the whistle
+    case 82: return 0x2000; case 81: return 0x8000; case 80: return 0x1000; case 79: return 0x4000;   // the arrows: up, down, left, right
+    default: return 0;
+    }
+}
 static std::mutex inputLock; static std::vector<p::InputEvent> inputs;   // for the bridge's own thread, which writes the ring
 static void give(p::InputEvent e) {std::lock_guard g(inputLock); if (inputs.size() < 4000) inputs.push_back(e);}
 static bool (*pollBefore)(void*) = nullptr; static bool (*relativeBefore)(void*, bool) = nullptr; static bool (*textBefore)(void*) = nullptr; static void* window = nullptr;
@@ -329,15 +340,15 @@ static bool take(const void* e) {
     case kKeyDown: case kKeyUp: {
         const uint32_t code = field<uint32_t>(e, 24); const bool down = type == kKeyDown, again = field<uint8_t>(e, 37); if (code >= 512) return false;
         if (code == kScanF8 && minecraftThere) {if (down && !again) {wanted = !wanted; note("{\"event\":\"f8\",\"wanted\":%d}", wanted.load());} return true;}
-        const uint64_t game = code == kScanG ? uint64_t(kA) : code == kScanBackspace ? uint64_t(kB) : 0;
+        const uint64_t game = keyOf(code);
         if (!down) {
             const bool was = held & game; if (game) held &= ~game;
             if (!taken[code]) return was || (lead && game);
             taken[code] = false; give({p::kInKey, uint16_t(code), 0, 0, 0}); return true;
         }
-        // G and Backspace stay A and B in the game's menus, talks, scenes and on Game Over; not in Savage Wind's own menu,
+        // G, Backspace and F7 stay A, B and + in the game's menus, talks, scenes and on Game Over; not in Savage Wind's own menu,
         // where keys are chosen. The player's own keys for them (E, Shift) go to the game as ever.
-        if (!lead) {if (!game || !minecraftThere || !wanted || (screen & 512)) return false; held |= game; return true;}
+        if (!lead) {if (!(game & (kA | kB | kPlus)) || !minecraftThere || !wanted || (screen & 512)) return false; held |= game; return true;}
         if (game && !gui) {held |= game; return true;}
         if (!gui && keyFirst && keyFirst(code)) return true;
         if (again && !gui) return true;

@@ -1,0 +1,202 @@
+BotwCraft {version}
+Play The Legend of Zelda: Breath of the Wild as Minecraft's Steve
+===================================================================
+
+Two games run at the same time: Breath of the Wild, as a Windows program made by Savage
+Wind Recomp, and Minecraft, hidden. You see Breath of the Wild's world, and you play it
+with Minecraft's player, blocks and items.
+
+This is an early version. Its saves are a copy: your own saves are never changed.
+No game files are in this download. You need your own copies of the games.
+
+
+-------------------------------------------------------------------
+WHAT YOU NEED
+-------------------------------------------------------------------
+
+[ ] Windows 10 or 11, 64-bit, with 16 GB of memory (RAM).
+[ ] Savage Wind Recomp, already set up and working with your own copy of Breath of the
+    Wild for Switch, version 1.9.0:  https://github.com/Revivedx/SavageWindRecomp
+    BotwCraft was made and tested with Savage Wind 0.6.0-alpha.6. Another version may not
+    work yet: it then says so, or the game runs without Minecraft.
+[ ] Minecraft: Java Edition (an account that owns it), with the official Minecraft Launcher.
+
+
+-------------------------------------------------------------------
+STEP 1: Unzip BotwCraft
+-------------------------------------------------------------------
+
+1. Right-click the .zip file and choose "Extract All...".
+2. Pick a normal folder, for example your Documents folder.
+   Do not use "Program Files": BotwCraft writes its saves and logs into its own folder.
+
+You now have a folder "BotwCraft-{version}" with these things in it:
+   - "Play BotwCraft.bat"   starts everything (Step 4)
+   - "Minecraft mod"        the mod file for Minecraft (Step 3)
+   - "bridge"               the part that joins the two games
+   - "licenses"             licences and credits
+   - this text
+
+
+-------------------------------------------------------------------
+STEP 2: Check that the game works by itself
+-------------------------------------------------------------------
+
+Start Savage Wind once without BotwCraft and play until the game has saved. Then close it.
+Set the picture (resolution, frame rate, window) in its own options: BotwCraft uses the
+same settings.
+
+
+-------------------------------------------------------------------
+STEP 3: Set up Minecraft (only once)
+-------------------------------------------------------------------
+
+BotwCraft needs Minecraft 26.3 with "Fabric" (a mod loader) and two mods.
+We make a separate Minecraft installation for it, with its own folder, so that your
+other Minecraft worlds and mods are not touched.
+
+A. Install Fabric
+   1. Open https://fabricmc.net/use/installer/ and download the installer for Windows.
+   2. Run it. On the "Client" tab choose:
+        Minecraft Version:  26.3
+        Loader Version:     0.19.5 (or newer)
+      Leave "Create profile" ticked and click "Install". Then close it.
+
+B. Give that installation its own folder
+   1. Open the Minecraft Launcher, click "Minecraft: Java Edition", then "Installations".
+      There is a new installation called "fabric-loader-26.3".
+   2. Move the mouse over it, click the three dots "..." and then "Edit".
+   3. Name: type  BotwCraft
+   4. Game directory: click "Browse" and choose (or make) a new empty folder,
+      for example  Documents\BotwCraft-minecraft
+   5. Click "Save".
+
+C. Put the two mods in place
+   1. In the folder you chose in B.4, make a new folder called  mods  (small letters).
+   2. Fabric API: open https://modrinth.com/mod/fabric-api , click "Versions", and
+      download a version made for Minecraft 26.3 (0.161.0+26.3 or newer).
+      Put the .jar file into the "mods" folder.
+   3. BotwCraft: copy the file  botwcraft-{version}.jar  from this download's
+      "Minecraft mod" folder into the same "mods" folder.
+
+   The "mods" folder now has exactly two .jar files. Do not add mods that change how
+   Minecraft draws (Sodium, Iris, OptiFine and the like).
+
+
+-------------------------------------------------------------------
+STEP 4: Play
+-------------------------------------------------------------------
+
+1. Double-click "Play BotwCraft.bat".
+   - The first time, Windows may show "Windows protected your PC": click "More info",
+     then "Run anyway".
+   - The first time, a window asks you to choose  savagewind.exe . BotwCraft then copies
+     your Breath of the Wild saves for itself.
+2. Breath of the Wild starts, and the Minecraft Launcher opens.
+   In the launcher choose the installation "BotwCraft" and click "Play".
+   Minecraft's window disappears by itself after a moment. That is normal: it keeps
+   running, hidden. The very first time it takes some seconds longer, because the names
+   and pictures of the game's things are read from your copy of the game.
+3. In the game choose "Continue" (or "New Game").
+   When the save has loaded, you are Steve in Breath of the Wild. Have fun!
+4. To stop, close the game. Minecraft closes by itself.
+
+
+-------------------------------------------------------------------
+CONTROLS
+-------------------------------------------------------------------
+
+Mouse and keyboard, with Minecraft's normal keys: W A S D walk, Space jump, Shift sneak,
+Ctrl sprint, E inventory, 1-9 hotbar, left mouse button attack and break, right mouse
+button use and place.
+
+Keys for Breath of the Wild:
+
+   G            its A button (talk, pick up, open, confirm)
+   Backspace    its B button (back, cancel)
+   F7           opens and closes its own menu (weapons, clothes, food, system)
+   M            its map
+   H            whistle
+   Arrow keys   its D-pad
+   F8           hands everything to Breath of the Wild (you are then Link, with Savage
+                Wind's own keys or a controller), and back to Minecraft
+
+Good to know:
+   - Steve's hearts and stamina are Link's. The green row over the hotbar is the stamina.
+   - To climb a wall: jump into it and keep W held.
+   - What Link has waits in the "BOTW Pouch": open Minecraft's inventory and click the
+     button above it. Take things out, or put them back with Shift and a click.
+   - The runes are items in Steve's inventory. Hold one to use it: right mouse button = A,
+     left mouse button = B, mouse wheel = nearer / farther.
+   - Hold the mouse wheel down with a bow in hand to choose the kind of arrow.
+   - Right-click a cooking pot, put things in and click "Cook". Flint and steel or a fire
+     arrow lights a pot that is out.
+   - The paraglider: jump again in the air.
+   - If Steve dies, Link dies too, and the game shows its own Game Over.
+
+
+-------------------------------------------------------------------
+YOUR SAVES
+-------------------------------------------------------------------
+
+- BotwCraft plays on its own copy, in  bridge\play\save . Your saves in Savage Wind's
+  folder are read once, at the first start, and never changed.
+- Before every start that copy is backed up to  bridge\play\backups .
+  To go back: close the game, and copy a backup's content over  bridge\play\save .
+- What Steve carries is kept with each save of the game's: loading an older save gives
+  back what he had then. Blocks you placed stay as they are.
+- Minecraft's world is called "BotwCraft", in the folder you chose in Step 3 B.
+- For a new version of BotwCraft: unzip it beside the old one and copy the folder
+  bridge\play  and the file  bridge\local.json  from the old one into its "bridge".
+  Put the new mod file into "mods" in place of the old one.
+
+
+-------------------------------------------------------------------
+IF SOMETHING GOES WRONG
+-------------------------------------------------------------------
+
+The black window says what is missing
+   Do what it says. To choose another savagewind.exe, delete  bridge\local.json .
+
+The game runs, but Steve's hand and Minecraft's hotbar never appear
+   - Is Minecraft started, with the installation "BotwCraft"?
+   - Does its "mods" folder have exactly the two .jar files?
+   - Has the save finished loading? Press F8 once.
+
+You are Link, not Steve
+   Press F8.
+
+The game closes with an error
+   Start again. For a report, please add these files:
+     bridge\play\bridge.log          (in this folder)
+     savagewind.log                  (beside savagewind.exe)
+     logs\latest.log                 (in the Minecraft folder of Step 3 B)
+
+
+-------------------------------------------------------------------
+REMOVING BOTWCRAFT
+-------------------------------------------------------------------
+
+Delete this folder (your BotwCraft saves are in  bridge\play\save ), delete the
+"BotwCraft" installation in the Minecraft Launcher, and the folder you made for it.
+Savage Wind and its saves are as they were.
+
+
+-------------------------------------------------------------------
+CREDITS AND LICENCES
+-------------------------------------------------------------------
+
+BotwCraft is free and open source (MIT licence).
+
+- The Minecraft side is based on SkyCraft by chasmlol (MIT), which does the same for
+  Skyrim:  https://github.com/chasmlol/SkyCraft
+- Savage Wind Recomp, by its authors, makes the game run on Windows. It is not part of
+  this download.
+- Much of what is known about the game's code was learnt from the Breath of the Wild
+  decompilation project and from BetterVR by Crementif (MIT).
+- The folder  bridge\python  is Python {python} (Python Software Foundation licence).
+
+All licence texts are in the "licenses" folder.
+
+This project is not affiliated with Nintendo, Mojang or Microsoft.
+The Legend of Zelda and Minecraft are trademarks of their owners.
