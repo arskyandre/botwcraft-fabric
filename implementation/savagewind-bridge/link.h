@@ -60,6 +60,7 @@ static void typed() {
         std::istringstream in(line); uint64_t n = 0; std::string kind; in >> n >> kind;
         if (n <= done) continue;
         done = n;
+        if (kind == "host") {int code = 0, down = 0; in >> code >> down; alignas(8) uint8_t e[128]{}; *reinterpret_cast<uint32_t*>(e) = down ? control::kKeyDown : control::kKeyUp; *reinterpret_cast<uint32_t*>(e + 24) = uint32_t(code); control::take(e);}   // a key of the keyboard, as SDL tells it
         if (kind == "key") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), 1, 0, 0}); push({p::kInKey, uint16_t(code), 0, 0, 0});}
         else if (kind == "down" || kind == "up") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), kind == "down", 0, 0});}
         else if (kind == "click") {int b = 1; in >> b; push({p::kInMouseButton, uint16_t(b), 1, 0, 0}); push({p::kInMouseButton, uint16_t(b), 0, 0, 0});}

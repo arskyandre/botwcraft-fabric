@@ -101,6 +101,17 @@ static bool eventNow() {
     if (event != was) {uint64_t text = 0; char name[48]{}; if (event && get(event + 0x68, text) && text) read(text, name, 47); for (char& c : name) if (c && !isalnum(uint8_t(c)) && c != '_' && c != '-') c = '?'; note("{\"event\":\"game_event\",\"on\":%d,\"name\":\"%s\"}", event != 0, name); was = event;}
     return event != 0;
 }
+// Steve is let go when Minecraft has the ground he is put on: where Link stands, something under his feet; where he hangs in
+// the air or swims, the land around. Four seconds at most (nothing is there that the bridge can read). If he fell meanwhile, he is put back first.
+static bool firmGround(const Stage& st, const double* link, const p::McState& mc, uint64_t time) {
+    static uint64_t since = 0, last = 0; if (time - last > 1000) since = time;
+    last = time; const auto f = ground::firmAt(); const bool here = std::hypot(f.at[0] - st.at[0], f.at[1] - st.at[1], f.at[2] - st.at[2]) < 1;
+    const bool stands = !(linkState & (kInAir | kSwimming | kNotDriven)); const uint64_t waited = time - since;
+    const bool ready = here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > 1500);
+    if (!ready && waited < 4000) return false;
+    if (waited > 200 && std::hypot(link[0] - mc.curX, link[1] - mc.curY, link[2] - mc.curZ) > .3 && waited < 5000) {put(link); return false;}
+    note("{\"event\":\"firm\",\"waited_ms\":%llu,\"ready\":%d,\"stands\":%d,\"drop\":%.3f}", (unsigned long long)waited, ready, stands, f.drop > 1e8 ? -1 : f.drop); last = 0; return true;
+}
 static void frame(const game::Sample& s) {
     static uint64_t followAt = 0, freeSince = 0; const uint64_t time = GetTickCount64(); readLink();
     const int up = s.there ? screensNow() : 0; if (screen.exchange(up) != up) note("{\"event\":\"screens\",\"bits\":%d,\"frame\":%llu}", up, (unsigned long long)s.frame);
@@ -117,7 +128,7 @@ static void frame(const game::Sample& s) {
     if (next == kFollow) {
         const double away = std::hypot(link[0] - st.at[0], link[1] - st.at[1], link[2] - st.at[2]);
         if (away > (wanted ? .5 : .05) && time - followAt >= (wanted ? 500u : 100u)) {put(link); followAt = time;}
-        else if (wanted && arrived) {next = kLead; lastKnown = false; tickClock::reset(); note("{\"event\":\"lead\",\"link\":[%.3f,%.3f,%.3f],\"steve\":[%.3f,%.3f,%.3f]}", link[0], link[1], link[2], mc.curX, mc.curY, mc.curZ);}
+        else if (wanted && arrived && firmGround(st, link, mc, time)) {next = kLead; lastKnown = false; tickClock::reset(); note("{\"event\":\"lead\",\"link\":[%.3f,%.3f,%.3f],\"steve\":[%.3f,%.3f,%.3f]}", link[0], link[1], link[2], mc.curX, mc.curY, mc.curZ);}
     }
     Applied a; a.frame = s.frame;
     if (next == kLead) {

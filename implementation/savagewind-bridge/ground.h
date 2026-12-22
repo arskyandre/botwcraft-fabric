@@ -216,6 +216,30 @@ static double under(const double* at, double below) {
     });
     return best;
 }
+// Whether Steve can be let go at a place: a world just loaded, or a warp, has its things a second later than Link.
+struct Firm {double at[3]{}; bool sent = false; double drop = 1e9;};   // sent: the regions about it are with Minecraft; drop: how far down the ground is
+static std::mutex firmLock; static Firm firm; static std::atomic<uint64_t> firmAsked{0};
+static Firm firmAt() {firmAsked = GetTickCount64(); std::lock_guard g(firmLock); return firm;}
+static double underMovers(const double* at, double below) {
+    double best = NAN;
+    for (const auto& [e, m] : movers) {
+        if (!m.told) continue; const auto place = shapes::compose(toMinecraft(), shapes::transform(m.xf)); double away = 0; for (int k = 0; k < 3; k++) away = std::max(away, std::abs(place.t[k] - at[k])); if (away > m.reach + below) continue;
+        for (const auto& l : m.local) {
+            float t[9]; for (int v = 0; v < 3; v++) shapes::apply(place, l.v + 3 * v, t + 3 * v);
+            const float *a = t, *b = t + 3, *c = t + 6; const double d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]); if (std::abs(d) < 1e-9) continue;
+            const double u = ((b[2] - c[2]) * (at[0] - c[0]) + (c[0] - b[0]) * (at[2] - c[2])) / d, v = ((c[2] - a[2]) * (at[0] - c[0]) + (a[0] - c[0]) * (at[2] - c[2])) / d;
+            if (std::min({u, v, 1 - u - v}) < -1e-6) continue;
+            const double y = u * a[1] + v * b[1] + (1 - u - v) * c[1]; if (y <= at[1] + .6 && y >= at[1] - below && !(y <= best)) best = y;
+        }
+    }
+    return best;
+}
+static void look(const double* at) {
+    Firm f; std::copy_n(at, 3, f.at); const Key c{int(std::floor(at[0] / 8)), int(std::floor(at[1] / 8)), int(std::floor(at[2] / 8))};
+    f.sent = true; for (int y = -1; y <= 0; y++) {auto r = regions.find({c[0], c[1] + y, c[2]}); f.sent &= r != regions.end() && r->second.sent;}
+    for (double y : {under(at, 6), underMovers(at, 6)}) if (!std::isnan(y)) f.drop = std::min(f.drop, std::max(0., at[1] - y));
+    std::lock_guard g(firmLock); firm = f;
+}
 // One turn of the bridge's ground thread. `at`: Minecraft's place that matters now.
 static void turn(const double* at, bool there) {
     static uint64_t last = 0, said = 0; const uint64_t now = GetTickCount64();
@@ -223,6 +247,7 @@ static void turn(const double* at, bool there) {
     auto list = physics::solids(); if (!there || !list || list->number == last) return;
     last = list->number; const uint32_t own = ownGroup(*list);
     movingBodies(*list, own, at, now); fixedBodies(*list, own, now); cut(at, 6);
+    if (now - firmAsked < 500) look(at);
     if (now - said >= 1000) {
         said = now; size_t sent = 0, triangles = 0, good = 0, tiles = 0; for (const auto& [k, g] : regions) sent += g.sent;
         for (const auto& [s, k] : shapes::kept) if (k.solid) triangles += k.solid->tris.size();

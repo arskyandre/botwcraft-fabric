@@ -3,8 +3,8 @@
 #pragma once
 namespace hud {
 static uint64_t screens = 0;   // where the game keeps its manager of screens (a site of the library's)
-// SousaGuide: the hints of the controls of a new game; DoCommand: what A does here; MainShortCut: the cross's quick choices.
-static const char* const kHidden[]{"SousaGuide_00", "DoCommand_00", "MainShortCut_00"};
+// SousaGuide: the hints of the controls of a new game; MainShortCut: the cross's quick choices. What A does here (DoCommand) is shown, with the key it has now (prompt.h).
+static const char* const kHidden[]{"SousaGuide_00", "MainShortCut_00"};
 static std::string nameOf(uint64_t screen) {uint64_t at = 0; char text[40]{}; if (!get(screen + 0xD0, at) || !read(at, text, 39)) return ""; for (char& c : text) if (c && (c < 32 || c > 126)) return ""; return text;}
 static std::atomic<uint64_t> drawnBits[4]{}; static std::atomic<uint64_t> hiddenBits[4]{};
 static bool bit(const std::atomic<uint64_t>* set, int i) {return i >= 0 && i < 256 && set[i / 64] >> (i % 64) & 1;}
