@@ -24,6 +24,8 @@ constexpr uint64_t kActorMatrix = 0x398, kActorLife = 0x848, kActorState = 0xCEC
 enum State : uint32_t {kInAir = 2, kCrouching = 4, kLadder = 1 << 4, kWall = 1 << 7, kSwimming = 1 << 10, kGlider = 1 << 15, kRagdoll = 1 << 19, kRiding = 1 << 20, kHit = 1u << 31};
 constexpr uint32_t kNotDriven = kWall | kGlider | kRagdoll | kRiding;   // Link moves by himself in these, up to a leash
 static std::atomic<uint64_t> link{0}; static std::atomic<uint32_t> linkState{0};
+constexpr uint32_t kFree = 3 << 27;   // Link stands or walks as the player wants; not while he does something of his own
+static std::atomic<uint64_t> askedAt{0}; static std::atomic<bool> acts{false};   // when G was pressed, and whether Link now does what it asked for
 static void readLink() {
     uint64_t info = 0, actor = 0; uint32_t bits = 0; char name[14]{}; uint64_t text = 0;
     if (!get(game::playerInfo, info) || !get(info + 0x60, actor) || !get(actor + 0x10, text) || !read(text, name, 13) || memcmp(name, "GameROMPlayer", 13) || !get(actor + kActorState, bits)) {link = 0; linkState = 0; return;}
@@ -197,6 +199,19 @@ static void noFalseFall(const p::McState& steve) {
     if ((linkState & kNotDriven) || !link || !get(link + kMover, mover) || !mover || !get(mover + kMoverBody, body) || !body || !get(body, type) || type != kMoverBodyClass || !get(body + kFallSpeed, fall)) return;
     if (fall < lowest - kSpare) *reinterpret_cast<float*>(body + kFallSpeed) = lowest;
 }
+// What G asks for Link at times has to do himself: he walks to the middle of a door, a step or two, and only then it opens.
+// Held where Steve stands he never came there, and gave up. So he is let go until he is done: three seconds at most, and not
+// when Steve walks away. Steve sees nothing of it; Link is with him again in the next frame.
+static bool actsAlone(const Applied& a, float away) {
+    static uint64_t since = 0; static double from[3]{}; const uint64_t time = GetTickCount64();
+    const bool own = !(linkState & (kFree | kInAir | kLadder | kSwimming | kNotDriven | kHit));
+    static uint64_t busy = 0; static double busyAt[3]{}; if (own && !busy) {busy = time; std::copy_n(a.feet, 3, busyAt);}   // for the log: when the game has him do something
+    else if (!own && busy) {if (time - busy > 60) note("{\"event\":\"busy\",\"ms\":%llu,\"asked\":%d,\"at\":[%.2f,%.2f,%.2f],\"state\":\"%x\"}", (unsigned long long)(time - busy), since != 0, busyAt[0], busyAt[1], busyAt[2], linkState.load()); busy = 0;}
+    if (!since && own && time - askedAt < 400) {since = time; std::copy_n(a.feet, 3, from);}
+    if (!since) return false;
+    if (own && time - since < 3000 && away < 4 && std::hypot(a.feet[0] - from[0], a.feet[1] - from[1], a.feet[2] - from[2]) < 1) return acts = true;
+    note("{\"event\":\"acted\",\"ms\":%llu,\"away\":%.2f,\"state\":\"%x\"}", (unsigned long long)(time - since), away, linkState.load()); since = 0; askedAt = 0; return acts = false;
+}
 static void step(uint64_t) {
     static float before[3]{}, speed[3]{}; static bool drove = false; static uint64_t of = 0;
     auto list = physics::solids(); if (!list) return;
@@ -222,11 +237,11 @@ static void step(uint64_t) {
             noFalseFall({}); drove = false; return;
         }
     } else if (mode != kFollow) hangs = 0;
-    drove = false; if (mode != kLead || !a.valid) return;
+    drove = false; if (mode != kLead || !a.valid) {acts = false; return;}
     noFalseFall(a.state);
     float to[3], d[3]; for (int k = 0; k < 3; k++) {to[k] = float(a.feet[k]); d[k] = to[k] - at[k];}
     const float away = std::hypot(d[0], d[1], d[2]); told.error = away; told.worst = std::max(told.worst.load(), away);
-    if (!std::isfinite(away)) return;
+    if (!std::isfinite(away) || actsAlone(a, away)) return;
     auto velocity = reinterpret_cast<float*>(body + kLinear);
     if ((linkState & kNotDriven) && !((linkState & kNotDriven) == kWall && !(linkState & kLadder)) && away < 25) return;
     // Link faces where Steve looks: the body's turn, which the game takes for Link's in this same frame.
@@ -243,10 +258,10 @@ static void step(uint64_t) {
     const float dt = std::clamp(told.step.load(), .004f, .05f);
     for (int k = 0; k < 3; k++) speed[k] = d[k] / dt;
     // Steve stands and Link, a few centimetres above the game's ground, is still falling to it (no rune then, no crouch):
-    // down until he touches it. Not where only Minecraft has ground: tried for a moment every two seconds.
+    // down until he touches it. Not where only Minecraft has ground: tried for a moment every two seconds, and at once when Steve lands.
     static uint64_t fallingSince = 0; const uint64_t time = GetTickCount64();
     if (!(linkState & kInAir) || !(a.state.flags & p::kMcOnGround) || (linkState & kSwimming)) fallingSince = 0;
-    else {if (!fallingSince) fallingSince = time; if ((time - fallingSince) % 2000 > 100 && (time - fallingSince) % 2000 < 500 && d[1] < .15f) speed[1] = std::min(speed[1], -1.5f);}
+    else {if (!fallingSince) fallingSince = time; if ((time - fallingSince) % 2000 < 500 && d[1] < .15f) speed[1] = std::min(speed[1], -1.5f);}
     // What Steve walks against (what Minecraft's collision took from his step) Link presses against, and the game's physics
     // moves it: a boulder. Steve's box stops him before Link, who is round and slimmer, would touch: so Link leans that way,
     // farther and farther up to half a metre, till he touches and presses, as fast as Steve would walk. Nobody sees him.
@@ -319,6 +334,7 @@ static void pad(uint64_t* buttons, int32_t* lx, int32_t* ly) {
     const bool pushes = s.flags & p::kMcPushing; const double seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0, dx = s.curX - s.prevX + (pushes ? s.pushX * seconds : 0), dz = s.curZ - s.prevZ + (pushes ? s.pushZ * seconds : 0) /* where he goes, or would without what he pushes */; const float speed = float(std::hypot(dx, dz) / seconds);
     const bool idle = s.flags & (p::kMcScreenOpen | p::kMcDead | p::kMcSwimming | p::kMcFlying | p::kMcClimbing);
     if (lx && ly) *lx = *ly = 0;
+    if (acts) return;   // his own way: no stick, no crouch
     // The crouch: the left stick is pressed when Steve's sneak and Link's crouch differ, for a tenth of a second.
     static uint64_t toggled = 0; const uint64_t time = GetTickCount64(); const bool sneak = !idle && (s.flags & p::kMcSneaking);
     if (sneak != bool(linkState & kCrouching) && time - toggled >= 500 && !(linkState & kInAir)) toggled = time;
@@ -373,7 +389,7 @@ static bool take(const void* e) {
         // G, Backspace and F7 stay A, B and + in the game's menus, talks, scenes and on Game Over; not in Savage Wind's own menu,
         // where keys are chosen. The player's own keys for them (E, Shift) go to the game as ever.
         if (!lead) {if (!(game & (kA | kB | kPlus)) || !minecraftThere || !wanted || (screen & 512)) return false; held |= game; return true;}
-        if (game && !gui) {held |= game; return true;}
+        if (game && !gui) {if ((game & kA) && !again) askedAt = GetTickCount64(); held |= game; return true;}
         if (!gui && keyFirst && keyFirst(code)) return true;
         if (again && !gui) return true;
         taken[code] = true; give({p::kInKey, uint16_t(code), 1, 0, 0}); return true;
