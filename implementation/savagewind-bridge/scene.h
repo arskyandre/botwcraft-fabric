@@ -91,11 +91,12 @@ static Tex texture(uint32_t w, uint32_t h, VkSampler sampler) {
 // ---- the world as it is drawn --------------------------------------------------------------------------------------------
 struct Upload {Mem from, to; size_t bytes = 0; Tex image; bool fresh = false; int32_t x = 0, y = 0; uint32_t w = 0, h = 0;};
 struct Section {int32_t at[3]; Mem mem; uint32_t split = 0, count = 0;};   // split: vertices before it are opaque or cut out, those after it blended
+struct Still {std::vector<p::RenBatch> list; std::vector<p::RenVertex> rows;};   // the player's body standing: the computer's own copy (demo.h poses it)
 struct Batches {Mem mem; uint32_t count = 0; std::vector<p::RenBatch> list; double origin[3]{};};
 struct Things {Mem mem; things::Built is;};
 struct World {
     std::shared_ptr<const std::vector<Section>> sections; std::shared_ptr<const std::map<uint32_t, Tex>> textures; Tex atlas, overlay;
-    std::shared_ptr<const Batches> entities, avatar; std::shared_ptr<const Things> small;
+    std::shared_ptr<const Batches> entities, avatar; std::shared_ptr<const Still> standing; std::shared_ptr<const Things> small;
 };
 static std::mutex worldLock; static World world; static std::vector<Upload> uploads;   // for the drawing thread
 static std::atomic<bool> overlayWaits{false};   // a picture of Minecraft's is on its way to the card: the next one after the next frame
@@ -173,7 +174,14 @@ static Answer accept(uint32_t type, const uint8_t* data, size_t n) {
     }
     case p::kRenScene: {p::RenScene s; if (!head(data, n, s) || !std::isfinite(s.originX + s.originY + s.originZ)) return kBad; const double o[3]{s.originX, s.originY, s.originZ}; return batches(data, n, sizeof(s), s.batchCount, s.vertexCount, working.entities, o);}
     case p::kRenAvatar: {p::RenAvatar a; if (!head(data, n, a)) return kBad; return batches(data, n, sizeof(a), a.batchCount, a.vertexCount, working.avatar, nullptr);}
-    default: return type <= p::kRenDug ? kDone : kBad;   // lights, solid blocks, dug cells, the still body: not drawn
+    case p::kRenRagdoll: {
+        p::RenAvatar a; if (!head(data, n, a)) return kBad; const size_t rows = sizeof(a) + size_t(a.batchCount) * sizeof(p::RenBatch), bytes = size_t(a.vertexCount) * sizeof(p::RenVertex);
+        if (rows + bytes != n || !rowsFine(data + rows, a.vertexCount)) return kBad; if (!a.batchCount || !a.vertexCount) return kDone;
+        auto still = std::make_shared<Still>(); still->list.resize(a.batchCount); memcpy(still->list.data(), data + sizeof(a), rows - sizeof(a)); still->rows.resize(a.vertexCount); memcpy(still->rows.data(), data + rows, bytes);
+        for (auto& one : still->list) if (one.count % 3 || uint64_t(one.first) + one.count > a.vertexCount) return kBad;
+        working.standing = still; changed = true; return kDone;
+    }
+    default: return type <= p::kRenDug ? kDone : kBad;   // lights, solid blocks, dug cells: not drawn
     }
 }
 static void publish() {

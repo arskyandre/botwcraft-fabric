@@ -3,6 +3,7 @@
 #pragma once
 namespace game {
 static uint64_t playerInfo = 0, worldMgr = 0;   // the game's pointers to its PlayerInfo and its world::Manager
+constexpr uint64_t eventManager = 0x7001e3a638; // the game's pointer to its evt::Manager
 static uint64_t dataAt = 0, dataSize = 0;       // the main program's data (main_data to main_end)
 
 struct Sample {

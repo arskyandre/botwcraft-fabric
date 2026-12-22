@@ -98,6 +98,7 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include "hud.h"
 #include "things.h"
 #include "scene.h"
+#include "demo.h"
 #include "draw.h"
 #include "frame.h"
 #include "actors.h"

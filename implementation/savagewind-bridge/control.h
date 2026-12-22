@@ -65,22 +65,24 @@ static int screensNow() {
 // shadow, and his shape still stood before Minecraft's water.) Everything else of him goes on as before.
 constexpr uint64_t kActorModel = 0x4E0, kUnitFlags = 0xC; constexpr uint32_t kUnitVisible = 1;
 static std::vector<uint64_t> hiddenUnits;
+static std::atomic<bool> inScene{false};   // the game shows a scene or a talk of its own, with Steve in Link's place (demo.h)
 static void unitsOf(uint64_t actor, std::vector<uint64_t>& out) {
     uint64_t model = 0, list = 0, unit = 0; uint32_t count = 0;
     if (!get(actor + kActorModel, model) || !get(model + 0x30, list) || !get(model + 0x38, count) || count > 64) return;
     for (uint32_t i = 0; i < count; i++) if (get(list + 0x20 * i, unit) && unit && !(unit & 7)) out.push_back(unit);
 }
 static void hideLink() {
-    const uint64_t actor = link; std::vector<uint64_t> units;
-    if (actor && (mode == kLead || !hiddenUnits.empty())) {
+    const uint64_t actor = link; std::vector<uint64_t> units, slate; const bool hide = mode == kLead || inScene;
+    if (actor && (hide || !hiddenUnits.empty())) {
         unitsOf(actor, units); auto linked = [&](uint64_t at) {uint64_t data = 0, other = 0; if (get(actor + at, data) && data && get(data + 72, other) && other) unitsOf(other, units);};
         for (uint64_t at = 0xB98; at <= 0xBC8; at += 0x18) linked(at);      // sword, shield, bow
         for (uint64_t at = 0x23F0; at <= 0x2440; at += 0x10) linked(at);    // what he wears, the Sheikah slate
+        if (uint64_t data = 0, other = 0; inScene && get(actor + 0x2440, data) && data && get(data + 72, other) && other) unitsOf(other, slate);   // the slate is seen in a scene: at his hip, in his hand
     }
     std::vector<uint64_t> kept;
     for (auto unit : units) {
         uint32_t flags = 0; if (!get(unit + kUnitFlags, flags)) continue; const bool ours = std::find(hiddenUnits.begin(), hiddenUnits.end(), unit) != hiddenUnits.end();
-        if (mode == kLead) {if (flags & kUnitVisible) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags & ~kUnitVisible; else if (!ours) continue; kept.push_back(unit);}
+        if (hide && std::find(slate.begin(), slate.end(), unit) == slate.end()) {if (flags & kUnitVisible) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags & ~kUnitVisible; else if (!ours) continue; kept.push_back(unit);}
         else if (ours) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags | kUnitVisible;
     }
     hiddenUnits.swap(kept);
@@ -92,15 +94,22 @@ static double toGame(double v, int k) {return (v - kOrigin[k]) * kScale + kAncho
 struct Told {std::atomic<uint64_t> drives{0}, places{0}; std::atomic<float> error{0}, worst{0}, step{1 / 60.f};};
 static Told told;
 static float lastPlace[3]{}; static bool lastKnown = false;
+// The event that runs (a scene, a talk): the manager's own word for it, its name at +0x68. Told when it changes.
+constexpr uint64_t kRunning = 0x1d2b8;
+static bool eventNow() {
+    static uint64_t was = 0; uint64_t manager = 0, event = 0; if (!get(game::eventManager, manager) || !manager || !get(manager + kRunning, event)) event = 0;
+    if (event != was) {uint64_t text = 0; char name[48]{}; if (event && get(event + 0x68, text) && text) read(text, name, 47); for (char& c : name) if (c && !isalnum(uint8_t(c)) && c != '_' && c != '-') c = '?'; note("{\"event\":\"game_event\",\"on\":%d,\"name\":\"%s\"}", event != 0, name); was = event;}
+    return event != 0;
+}
 static void frame(const game::Sample& s) {
     static uint64_t followAt = 0, freeSince = 0; const uint64_t time = GetTickCount64(); readLink();
     const int up = s.there ? screensNow() : 0; if (screen.exchange(up) != up) note("{\"event\":\"screens\",\"bits\":%d,\"frame\":%llu}", up, (unsigned long long)s.frame);
     p::McState mc{}; const bool fresh = minecraft(mc) && (mc.flags & p::kMcInWorld) && minecraftThere;
     if (fresh) {sensitivity = mc.sensitivity; minecraftScreen = mc.flags & p::kMcScreenOpen;}
     double link[3]; for (int k = 0; k < 3; k++) link[k] = toMc(s.at[k], k);
-    int next = mode;
+    int next = mode; const bool event = s.there && eventNow();
     if (!s.there || !fresh) {next = kOff; freeSince = 0;}
-    else if (up) {next = kOff; freeSince = 0;}
+    else if (up || event) {next = kOff; freeSince = 0;}
     else if (!freeSince) freeSince = time;
     if (next == kOff && freeSince && time - freeSince > 100) {put(link); next = kFollow;}
     if (next == kLead && !wanted) next = kFollow;
@@ -128,7 +137,10 @@ static void frame(const game::Sample& s) {
         lastKnown = true;
     }
     if (next != mode) note("{\"event\":\"mode\",\"was\":%d,\"now\":%d,\"screens\":%d,\"frame\":%llu}", mode.load(), next, up, (unsigned long long)s.frame);
-    mode = next; hideLink(); std::lock_guard g(appliedLock); applied = a;
+    // A scene goes on being one until Steve leads again (he is put where it left Link first), three seconds at most.
+    static uint64_t sceneAt = 0; bool shown = inScene; if (event && fresh && wanted && !(up & 3)) {shown = true; sceneAt = time;} else if (!s.there || !fresh || next == kLead || time - sceneAt > 3000) shown = false;
+    if (shown != inScene) note("{\"event\":\"scene\",\"on\":%d,\"frame\":%llu}", shown, (unsigned long long)s.frame);
+    inScene = shown; mode = next; hideLink(); std::lock_guard g(appliedLock); applied = a;
 }
 
 // ---- Link's body, before the step of the world of solid things -----------------------------------------------------------

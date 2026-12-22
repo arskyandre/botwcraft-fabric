@@ -103,6 +103,8 @@ struct Planes {
     explicit Planes(const float* m) {for (int i = 0; i < 6; i++) {float l = 0; for (int k = 0; k < 4; k++) n[i][k] = m[12 + k] + (i & 1 ? -1 : 1) * m[i / 2 * 4 + k]; for (int k = 0; k < 3; k++) l += n[i][k] * n[i][k]; l = std::sqrt(l); if (l > 1e-9f) for (float& f : n[i]) f /= l;}}
     bool holds(const float* c, float radius) const {for (auto& q : n) if (q[0] * c[0] + q[1] * c[1] + q[2] * c[2] + q[3] < -radius) return false; return true;}
 };
+static scene::World frame;   // this frame's
+static std::shared_ptr<const scene::Batches> posed; static float posedFeet[3]{};   // Steve in Link's place, in a scene of the game's
 enum Which {kSolid, kCaster, kBlended};
 static uint32_t gather(Job& j, const View& view, Which which) {
     const auto& w = j.world; if (!w.atlas || !w.textures) return 0;
@@ -127,14 +129,13 @@ static uint32_t gather(Job& j, const View& view, Which which) {
             add(main, set, b->mem, one.first, one.count, at);
         }
     };
-    float at[3]; if (w.avatar && (view.third || (which == kCaster && view.body))) batches(w.avatar, view.feet);
+    float at[3]; if (control::inScene) {if (posed) batches(posed, posedFeet);} else if (w.avatar && (view.third || (which == kCaster && view.body))) batches(w.avatar, view.feet);
     if (w.entities) {place(w.entities->origin, at); batches(w.entities, at);}
     if (w.small) {auto& b = w.small->is; place(b.origin, at); if (which == kBlended) add(main, w.atlas->set, w.small->mem, b.solid, b.cracks + b.outline, at); else add(main, w.atlas->set, w.small->mem, 0, b.solid, at);}
     return total;
 }
 static VkRenderingAttachmentInfo kept(VkRenderingAttachmentInfo a) {a.pNext = nullptr; a.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; a.storeOp = VK_ATTACHMENT_STORE_OP_STORE; a.resolveMode = VK_RESOLVE_MODE_NONE; a.resolveImageView = VK_NULL_HANDLE; return a;}
 
-static scene::World frame;   // this frame's
 static struct {std::atomic<uint32_t> solid{0}, blended{0}, cast{0}, layers{0}; std::atomic<uint64_t> frames{0}, huds{0};} told;
 // At the first pass of a frame: what Minecraft sent since the last one goes to the card.
 static void open(VkCommandBuffer cb) {
@@ -142,7 +143,7 @@ static void open(VkCommandBuffer cb) {
     scene::sweep(); const uint64_t done = scene::completed(); while (!jobs.empty() && jobs.front().first <= done) jobs.pop_front();
     auto j = std::make_unique<Job>(); j->cb = cb; scene::World old;
     {std::lock_guard g(scene::worldLock); old = std::exchange(frame, scene::world); j->uploads = std::exchange(scene::uploads, {}); scene::overlayWaits = false;}
-    j->world = std::move(old); if (!j->uploads.empty()) send(std::move(j)); else jobs.push_back({scene::pending() + 2, std::move(j)});   // the last frame's things wait there too
+    posed = control::inScene ? demo::pose(frame, posedFeet) : nullptr; j->world = std::move(old); if (!j->uploads.empty()) send(std::move(j)); else jobs.push_back({scene::pending() + 2, std::move(j)});   // the last frame's things wait there too
 }
 static std::unique_ptr<Job> job(VkCommandBuffer cb, VkExtent2D size, const float* matrix) {
     auto j = std::make_unique<Job>(); j->cb = cb; j->world = frame; j->size = size; std::copy_n(matrix, 16, j->push.matrix);
@@ -167,7 +168,7 @@ static void blended(VkCommandBuffer cb, VkExtent2D size, const View& view, const
 }
 // Inside the runtime's own pass into the window, after it put the game's picture there.
 static void window(VkCommandBuffer cb) {
-    if (!custom || !ready() || control::mode == control::kOff) return;
+    if (!custom || !ready() || control::mode == control::kOff || control::inScene) return;
     static auto g = control::runtime<uint8_t*>("g_vk"); const auto format = *reinterpret_cast<VkFormat*>(g + 0x3c8); const auto size = *reinterpret_cast<VkExtent2D*>(g + 0x3cc);
     if (!frame.overlay || !size.width || !size.height) return;
     if (format != hudFormat) {

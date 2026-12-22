@@ -28,7 +28,7 @@ static void hearts() {
         note("{\"event\":\"hearts_shown\",\"found\":%d}", pane != 0);
     }
     uint64_t now = 0; uint8_t flags = 0; if (!pane || !get(pane, now) || now != table || !get(pane + 0x58, flags)) return;
-    const uint8_t want = control::mode == control::kLead ? flags & ~1 : flags | 1; if (want != flags) *reinterpret_cast<uint8_t*>(pane + 0x58) = want;
+    const uint8_t want = control::mode == control::kLead || control::inScene ? flags & ~1 : flags | 1; if (want != flags) *reinterpret_cast<uint8_t*>(pane + 0x58) = want;
 }
 static void (*drawBefore)(uint64_t*, void (*)(uint64_t*)) = nullptr;
 static void draw(uint64_t* cpu, void (*native)(uint64_t*)) {
