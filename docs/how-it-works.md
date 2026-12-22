@@ -168,7 +168,7 @@ repository or in a release. The icons are written once as a resource pack in Min
 - [The bridge's source, file by file](bridge-source.md)
 - [The Minecraft mod](minecraft-mod.md)
 - [Testing](testing.md)
-- [The earlier bridge, for Cemu](cemu/how-it-works.md)
+- [The dropped Cemu version](cemu/how-it-works.md), for reference only
 
 Comments in the code often cite "report NN" or "route-NNN". Those are the project's working notes and test runs. They are
 not in this repository; the comment itself says what was found.

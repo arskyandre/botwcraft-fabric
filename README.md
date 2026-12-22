@@ -9,6 +9,10 @@ its picture. The bridge joins the two every frame, in both directions.
 
 This is a work in progress. It was played mostly on the Great Plateau; the rest of the game is hardly tested.
 
+> **The mod is now made for the Switch version of the game, through Savage Wind Recomp. The version for the Wii U game in
+> Cemu is dropped:** it gets no more work, fixes or releases. Versions up to 0.1.2 were for Cemu; from 0.2.0 on you need
+> Savage Wind Recomp.
+
 **No game files are in this repository.** You need your own copies of the games.
 
 ## What works today
@@ -25,6 +29,7 @@ This is a work in progress. It was played mostly on the Great Plateau; the rest 
   game's own cooking scene.
 - The runes (Magnesis, Stasis, Cryonis, the two bombs) are Minecraft items.
 - Scenes of the game play with BOTW's camera and Steve moving as Link does.
+- The game's lakes and pools are water to swim in, and Minecraft's own tools fell its trees and break its ore.
 - What Steve carries goes with the game's saves. The player's own saves are never written.
 
 ## What you need
@@ -52,8 +57,8 @@ This is a work in progress. It was played mostly on the Great Plateau; the rest 
 ```
 implementation/savagewind-bridge   the native side: the library Savage Wind loads, and the launcher
 implementation/botwcraft-fabric    the Minecraft side: a Fabric mod, and the protocol both sides share
-implementation/botw-live-bridge    the earlier bridge, for the Wii U game in Cemu 2.6 (docs/cemu); not developed
-                                   further, but the new one still uses some of its files
+implementation/botw-live-bridge    the dropped bridge for Cemu; it stays because the mod is still built with some of
+                                   its files (shared geometry, the development client, licences)
 docs                               how it works, how to build, how to play
 ```
 

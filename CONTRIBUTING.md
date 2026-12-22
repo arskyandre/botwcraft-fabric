@@ -45,7 +45,10 @@ mistake can be undone. This holds for test tools, build scripts and anything a c
 Nothing in Savage Wind's folder is changed: no file of the game, no setting, no save. The mod plays and tests on copies of
 its own (`play/`, `lab/`). A contribution that touches the launcher must keep that true.
 
-The earlier bridge for Cemu has its own way: whatever a session changes there it saves first and puts back afterwards.
+## Cemu is dropped
+
+The mod is made for Savage Wind Recomp (the Switch game, 1.9.0). The Cemu version gets no more work: please send no changes or
+reports for it. `implementation/botw-live-bridge` stays because some of its files are still used.
 
 ## How a change is checked
 

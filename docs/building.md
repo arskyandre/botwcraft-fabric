@@ -54,10 +54,10 @@ Double-click `implementation/savagewind-bridge/Play BotwCraft.bat`. See [playing
 ## Working on the mod: the quick way
 
 Gradle takes half a minute for each change, and the jar has to be copied. For work on the mod there is a development
-client, in `implementation/botw-live-bridge` (it came with the Cemu bridge and serves both):
+client. It is in `implementation/botw-live-bridge`, the folder of the dropped Cemu version:
 
-1. Copy `local.example.json` to `local.json` there and fill in `jdk`. The entries about Cemu and the Wii U game are not
-   needed.
+1. Copy `local.example.json` to `local.json` there and fill in `jdk`. The entries about Cemu and the Wii U game are of
+   the dropped version: leave them out.
 2. Once: `python -B setup_mod.py`. It copies the Gradle project to `implementation/botwcraft-fabric/retained` (not in
    Git), builds it and writes the start files of the development client.
 3. After every change: `python -B mod_build.py`. It compiles what changed with `javac` (seconds) and runs the collider's

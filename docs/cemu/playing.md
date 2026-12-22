@@ -1,7 +1,7 @@
 # Playing (the Cemu version)
 
-> This is about the earlier bridge, for the Wii U game in Cemu 2.6 (`implementation/botw-live-bridge`). It is kept as it
-> was and is not developed further. The mod today: [playing](../playing.md).
+> **The Cemu version is dropped.** This page is about it (the Wii U game in Cemu 2.6, `implementation/botw-live-bridge`) and
+> is kept for reference only. The mod is now made for Savage Wind Recomp: [playing](../playing.md).
 
 First [build and install](building.md). You need your own copy of *Breath of the Wild* (Wii U, US, update v208)
 working in Cemu 2.6 with the Vulkan renderer.

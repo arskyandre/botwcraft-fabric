@@ -1,6 +1,11 @@
-# The native side
+# The dropped bridge for Cemu
 
-The bridge's DLL for Cemu (a Vulkan layer and the game's hooks in one), the Cemu graphic pack with the game's
+> **This version is dropped.** The mod is now made for the Switch game through Savage Wind Recomp:
+> [`implementation/savagewind-bridge`](../savagewind-bridge/README.md). Nothing here gets fixes any more. The folder stays
+> because the mod still uses some of its files: `native_geometry.h`, the development client (`client.py`, `setup_mod.py`,
+> `mod_build.py` and what they import), `vendor/` and the [NOTICE](NOTICE) with the licences.
+
+What it was: the bridge's DLL for Cemu (a Vulkan layer and the game's hooks in one), the Cemu graphic pack with the game's
 patches, and the Python launcher.
 
 | To do | Command (in this folder) |

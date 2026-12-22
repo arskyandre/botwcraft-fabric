@@ -1,7 +1,7 @@
 # The bridge's source (the Cemu version)
 
-> This is about the earlier bridge, for the Wii U game in Cemu 2.6 (`implementation/botw-live-bridge`). It is kept as it
-> was and is not developed further. The mod today: [bridge-source](../bridge-source.md).
+> **The Cemu version is dropped.** This page is about it (the Wii U game in Cemu 2.6, `implementation/botw-live-bridge`) and
+> is kept for reference only. The mod is now made for Savage Wind Recomp: [bridge-source](../bridge-source.md).
 
 Everything here is in `implementation/botw-live-bridge`. Read [how it works](how-it-works.md) first.
 

@@ -48,6 +48,7 @@ static void events() {
             if ((e.flags & 0xFF) == p::kSwingActor) actors::clicked(e);
             if ((e.flags & 0xFF) == p::kSwingArrow || (e.flags & 0xFF) == p::kSwingArrowEffect) arrows::landed(e);
             if ((e.flags & 0xFF) <= p::kSwingSurface || ((e.flags & 0xFF) == p::kSwingActor && actors::isThing(e.formId))) swing::asked(e);
+            if ((e.flags & 0xFF) == p::kSwingActor && actors::onStone(e.formId)) swing::asked(e, true);
             note("{\"event\":\"click\",\"on\":%u,\"id\":%u,\"at\":[%.3f,%.3f,%.3f],\"far\":%.3f}", e.flags & 0xFF, e.formId, e.a, e.b, e.c, e.d);
         }
     }

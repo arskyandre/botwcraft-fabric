@@ -1,7 +1,7 @@
 # Automatic test runs (the Cemu version)
 
-> This is about the earlier bridge, for the Wii U game in Cemu 2.6 (`implementation/botw-live-bridge`). It is kept as it
-> was and is not developed further. The mod today: [testing](../testing.md).
+> **The Cemu version is dropped.** This page is about it (the Wii U game in Cemu 2.6, `implementation/botw-live-bridge`) and
+> is kept for reference only. The mod is now made for Savage Wind Recomp: [testing](../testing.md).
 
 For people changing the code. To play, none of this is needed ([playing](playing.md)).
 

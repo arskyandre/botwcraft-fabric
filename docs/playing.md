@@ -66,6 +66,7 @@ save, and what Steve carries goes back to that save too.
   pickaxe breaks ore.
 - The game's fire is Minecraft's fire: fire resistance and fire protection count.
 - Arrows are the game's where they land: fire, ice, shock, bomb and ancient arrows do there what they do for Link.
+- A stone Talus is hurt only at its ore, as in the game.
 - Minecraft's creatures come at night, and blows and arrows work on them as in Minecraft.
 
 ## Things
@@ -111,7 +112,6 @@ The time of day is one for both games. `/time set` in Minecraft changes it in Br
 ## What does not work yet
 
 - Mostly the Great Plateau was played. Elsewhere, expect things nobody has seen yet.
-- A stone Talus takes damage on its whole body, not only at its ore.
 - The Stalnox, the guardians and the bosses were not tried.
 - Playing Steve with a controller: a controller works while you are Link (F8), not for Steve.
 - Multiplayer (SkyCraft has it) was not tried.

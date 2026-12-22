@@ -101,9 +101,36 @@ constexpr float kToGame = 3;   // the game's life for a point of Minecraft's dam
 struct Blow {uint32_t id; int amount; bool fire; uint64_t since; bool placed = false; float place[3]{}, push[3]{}; bool strong = false; int type = -1, impact = -1, rank = -1; float power = -1; uint32_t bits = 0x10;};
 static std::vector<Blow> blows;
 // Where the last click met a creature, from its place: the blow itself comes a tick or two later, without one.
-struct Click {uint32_t id = 0; float from[3]{}; uint64_t at = 0;}; static Click click;
+struct Click {uint32_t id = 0; float from[3]{}; uint64_t at = 0; uint32_t ore = 0;}; static Click click;
+// A Talus is hurt only at its ore, an actor of its own (Enemy_Golem_WeakPoint). Its stand-in lies within the body's, which is
+// larger and so is always what Minecraft meets: whether the ore was meant is asked of Steve's look. The small ones (Little)
+// are hurt all over.
+static bool stone(const char* n) {return !strncmp(n, "Enemy_Golem_", 12) && strncmp(n + 12, "Little", 6) && !strstr(n, "WeakPoint");}
+// A click on a Talus that met no ore.
+static bool onStone(uint32_t id) {std::lock_guard g(lock); for (const auto& t : tracked) if (t.id == id) return stone(t.name) && !(click.id == id && click.ore); return false;}
+// The ore of this Talus that the look meets within `reach`, or 0; `slack` widens it. With the lock held.
+static uint32_t oreAt(const Tracked& body, float reach, float slack) {
+    const auto a = control::now(); if (!a.valid) return 0; const float y = control::yaw / 57.29578f, x = control::pitch / 57.29578f;
+    const float eye[3]{float(a.feet[0]), float(a.feet[1]) + a.eyeHeight, float(a.feet[2])}, look[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)};
+    float middle[3]{body.body[0] - eye[0], body.body[1] + body.height / 2 - eye[1], body.body[2] - eye[2]}, deep = 0, aside = 0; for (int k = 0; k < 3; k++) deep += middle[k] * look[k];
+    for (int k = 0; k < 3; k++) {const float d = middle[k] - look[k] * deep; aside += d * d;}
+    uint32_t best = 0; float nearest = reach; for (const auto& t : tracked) if (!strncmp(t.name, "Enemy_Golem_", 12) && strstr(t.name, "WeakPoint")) {
+        if (std::hypot(t.at[0] - body.at[0], t.at[1] - body.at[1], t.at[2] - body.at[2]) > 12) continue;   // another one's
+        float m[12], box[6]; if (!get(t.actor + control::kActorMatrix, m) || !get(t.actor + 0x500, box)) continue;
+        if (!t.boxed) for (int k = 0; k < 6; k++) box[k] = k < 3 ? -.7f : .7f;
+        float in = 0, out = reach; for (int k = 0; k < 3; k++) {   // in the ore's own axes
+            float o = 0, d = 0; for (int r = 0; r < 3; r++) {o += m[4 * r + k] * (eye[r] - m[4 * r + 3]); d += m[4 * r + k] * look[r];}
+            const float low = box[k] - slack - o, high = box[k + 3] + slack - o; if (std::abs(d) < 1e-5f) {if (low > 0 || high < 0) out = -1; continue;}
+            in = std::max(in, std::min(low / d, high / d)); out = std::min(out, std::max(low / d, high / d));
+        }
+        if (in > out || in > nearest || (in > deep + .5f && std::sqrt(aside) < body.width * .35f)) continue;   // the last: behind the rock
+        nearest = in; best = t.id;
+    }
+    return best;
+}
 static void clicked(const p::McEvent& e) {
     std::lock_guard g(lock); auto t = std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == e.formId;}); if (t == tracked.end()) return;
+    if (stone(t->name)) {click.id = t->id; click.at = GetTickCount64(); click.ore = oreAt(*t, 4.5f, .15f); return;}
     const float y = control::yaw / 57.29578f, x = control::pitch / 57.29578f, look[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)};
     float at[3]{float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2))};
     // The stand-in is a box and the body in it is slimmer: on along the look, to just before the body's middle.
@@ -111,11 +138,15 @@ static void clicked(const p::McEvent& e) {
     click.id = t->id; click.at = GetTickCount64(); for (int k = 0; k < 3; k++) click.from[k] = at[k] + look[k] * on - t->at[k];
 }
 static void struck(const p::McEvent& e) {
-    std::lock_guard g(lock); auto t = std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == e.formId;}); const int amount = std::max(1, int(std::lround(e.a * kToGame)));
+    std::lock_guard g(lock); uint32_t id = e.formId; auto find = [&] {return std::find_if(tracked.begin(), tracked.end(), [&](auto& x) {return x.id == id;});}; auto t = find(); const int amount = std::max(1, int(std::lround(e.a * kToGame)));
+    if (t != tracked.end() && stone(t->name)) {
+        const bool shot = e.flags & p::kHitProjectile; const uint32_t ore = shot ? oreAt(*t, 80, .5f) : click.id == id && GetTickCount64() - click.at < 400 ? click.ore : 0;
+        note("{\"event\":\"stone\",\"id\":%u,\"ore\":%u,\"shot\":%d}", id, ore, shot); if (!ore) return; id = ore; t = find(); if (t == tracked.end()) return;
+    }
     const bool good = t != tracked.end() && t->kind != kPerson && t->kind != kThing && e.a > 0;   // people are not struck, as Link cannot either
-    note("{\"event\":\"struck\",\"id\":%u,\"name\":\"%s\",\"damage\":%.2f,\"amount\":%d,\"taken\":%d,\"flags\":%u,\"push\":%.2f}", e.formId, t != tracked.end() ? t->name : "", e.a, amount, good, e.flags, e.d); if (!good || blows.size() >= 64) return;
-    Blow b{e.formId, amount, bool(e.flags & p::kHitFire), GetTickCount64()}; b.placed = true;
-    if (click.id == e.formId && b.since - click.at < 400 && !(e.flags & p::kHitProjectile)) std::copy_n(click.from, 3, b.place);
+    note("{\"event\":\"struck\",\"id\":%u,\"name\":\"%s\",\"damage\":%.2f,\"amount\":%d,\"taken\":%d,\"flags\":%u,\"push\":%.2f}", id, t != tracked.end() ? t->name : "", e.a, amount, good, e.flags, e.d); if (!good || blows.size() >= 64) return;
+    Blow b{id, amount, bool(e.flags & p::kHitFire), GetTickCount64()}; b.placed = true;
+    if (click.id == id && b.since - click.at < 400 && !(e.flags & p::kHitProjectile)) std::copy_n(click.from, 3, b.place);
     else for (int k = 0; k < 3; k++) b.place[k] = t->body[k] - t->at[k] + (k == 1 ? t->height * .55f : 0);   // no click of its own: the middle
     b.push[0] = e.b; b.push[2] = e.c; b.strong = (e.flags & p::kHitCritical) || e.d > .45f;   // Minecraft's strong blows: out of a fall, or out of a sprint
     blows.push_back(b);

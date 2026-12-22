@@ -58,8 +58,8 @@ swimming and climbing, projectiles, the window (hidden), the frame limiter, the 
 - What the player carries goes with the game's saves (`save/BotwSaves`).
 - Link's inventory and Minecraft's are one (`item/`): the game's things are Minecraft items, counted once in both games.
 - Climbing the game's walls after a jump, at Minecraft's ladder speed unless set (`-Dbotwcraft.climbSpeed`), and the game's stamina in the HUD.
-- The game's names, numbers and icons, read from the player's own copy (`item/BotwGameFiles` with Savage Wind; the Cemu
-  launcher's files with Cemu).
+- The game's names, numbers and icons, read from the player's own copy in Savage Wind's `extracted` folder
+  (`client/BotwGameFiles`).
 - Small changes for scenes of the game's (the player's model is exported while the game's camera is shown).
 
 Each change says in a comment why it was made. `git log` on this folder has the rest.

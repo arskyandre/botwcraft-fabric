@@ -19,13 +19,14 @@ static void setUp(uint64_t w, bool live) {
     memcpy(reinterpret_cast<void*>(w + kSetup), &s, sizeof(s)); *reinterpret_cast<uint8_t*>(w + 0xC48) = 0; *reinterpret_cast<uint8_t*>(w + kTake) = 1;
 }
 // From the click, on the bridge's own thread.
-static void asked(const p::McEvent& e) {
+static void asked(const p::McEvent& e, bool along = false) {   // along: all the way of the look, where the place is only that of a large stand-in
     const auto a = control::now(); if (!a.valid) return;
-    const float eye[3]{float(a.feet[0]), float(a.feet[1]) + a.eyeHeight, float(a.feet[2])}, at[3]{float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2))};
+    const float eye[3]{float(a.feet[0]), float(a.feet[1]) + a.eyeHeight, float(a.feet[2])}; float at[3]{float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2))};
+    if (along) {const float y = control::yaw / 57.29578f, x = control::pitch / 57.29578f, look[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)}; for (int k = 0; k < 3; k++) at[k] = eye[k] + look[k] * 3.9f;}
     float d[3]{at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]}; const float far_ = std::hypot(d[0], d[1], d[2]); if (!(far_ > .05f && far_ < 12)) return;
     std::lock_guard g(lock); sweep.id++; sweep.begun = 0; sweep.asked = GetTickCount64(); sweep.over = false;
     // A thing's stand-in is a box about it, and the thing in it can be slimmer (a crate): on to its middle, or the blow ends before it.
-    const uint32_t on = e.flags & 0xFF; const float before = std::min(1.2f, far_ * .9f), past = on == p::kSwingAir ? -.4f : on == p::kSwingActor ? .8f : 0; for (int k = 0; k < 3; k++) {d[k] /= far_; sweep.from[k] = at[k] - d[k] * before; sweep.to[k] = at[k] + d[k] * past;}
+    const uint32_t on = e.flags & 0xFF; const float before = along ? 3.4f : std::min(1.2f, far_ * .9f), past = along ? 0 : on == p::kSwingAir ? -.4f : on == p::kSwingActor ? .8f : 0; for (int k = 0; k < 3; k++) {d[k] /= far_; sweep.from[k] = at[k] - d[k] * before; sweep.to[k] = at[k] + d[k] * past;}
 }
 // Once a frame, on the game's thread.
 static void tick() {
