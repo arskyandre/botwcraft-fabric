@@ -61,6 +61,9 @@ static void typed() {
         if (kind == "key") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), 1, 0, 0}); push({p::kInKey, uint16_t(code), 0, 0, 0});}
         else if (kind == "down" || kind == "up") {int code = 0; in >> code; push({p::kInKey, uint16_t(code), kind == "down", 0, 0});}
         else if (kind == "click") {int b = 1; in >> b; push({p::kInMouseButton, uint16_t(b), 1, 0, 0}); push({p::kInMouseButton, uint16_t(b), 0, 0, 0});}
+        // As the real mouse: the runes first, then Minecraft.
+        else if (kind == "mouse") {int b = 1, on = 1; in >> b >> on; if (!control::buttonFirst || !control::buttonFirst(uint8_t(b), on != 0)) push({p::kInMouseButton, uint16_t(b), on != 0, 0, 0});}
+        else if (kind == "wheel") {int n = 0; in >> n; if (!control::wheelFirst || !control::wheelFirst(n * 120)) push({p::kInScroll, 0, n * 120, 0, 0});}
         else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
         else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
         else if (kind == "call") calls::asked(in);

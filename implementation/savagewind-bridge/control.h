@@ -162,7 +162,13 @@ static void step(uint64_t) {
         told.places++; return;
     }
     const float dt = std::clamp(told.step.load(), .004f, .05f);
-    for (int k = 0; k < 3; k++) {speed[k] = d[k] / dt; velocity[k] = speed[k]; before[k] = at[k];}
+    for (int k = 0; k < 3; k++) speed[k] = d[k] / dt;
+    // Steve stands and Link, a few centimetres above the game's ground, is still falling to it (no rune then, no crouch):
+    // down until he touches it. Not where only Minecraft has ground: tried for a moment every two seconds.
+    static uint64_t fallingSince = 0; const uint64_t time = GetTickCount64();
+    if (!(linkState & kInAir) || !(a.state.flags & p::kMcOnGround) || (linkState & kSwimming)) fallingSince = 0;
+    else {if (!fallingSince) fallingSince = time; if ((time - fallingSince) % 2000 > 100 && (time - fallingSince) % 2000 < 500 && d[1] < .15f) speed[1] = std::min(speed[1], -1.5f);}
+    for (int k = 0; k < 3; k++) {velocity[k] = speed[k]; before[k] = at[k];}
     drove = true; of = body; told.drives++;
 }
 
@@ -200,11 +206,15 @@ static void lookat(uint64_t camera) {
 }
 
 // ---- Link's stick and buttons ------------------------------------------------------------------------------------------
-enum Pad : uint64_t {kA = 1, kB = 2, kX = 4, kY = 8, kStickL = 0x10, kPlus = 0x400, kMinus = 0x800};
+enum Pad : uint64_t {kA = 1, kB = 2, kX = 4, kY = 8, kStickL = 0x10, kZL = 0x100, kPlus = 0x400, kMinus = 0x800};
 static std::atomic<uint64_t> held{0};   // buttons of the game's held on the keyboard in play
+// The runes (runes.h) have the mouse, some keys and the pad before Minecraft and Link's walk.
+static bool (*buttonFirst)(uint8_t, bool) = nullptr; static bool (*wheelFirst)(int) = nullptr; static bool (*keyFirst)(uint32_t) = nullptr; static void (*padAlso)(uint64_t*) = nullptr;
 static void pad(uint64_t* buttons, int32_t* lx, int32_t* ly) {
     const auto a = now(); if (mode != kLead || !a.valid) return;
-    const auto& s = a.state; *buttons |= held;
+    const auto& s = a.state; *buttons |= held; if (padAlso) padAlso(buttons);
+    if (s.flags & p::kMcGuard) *buttons |= kZL;     // Steve's raised shield is Link's guard, and a click while it is up his parry
+    if (s.flags & p::kMcParry) *buttons |= kA;
     const double dx = s.curX - s.prevX, dz = s.curZ - s.prevZ, seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0; const float speed = float(std::hypot(dx, dz) / seconds);
     const bool idle = s.flags & (p::kMcScreenOpen | p::kMcDead | p::kMcSwimming | p::kMcFlying | p::kMcClimbing);
     if (lx && ly) *lx = *ly = 0;
@@ -250,6 +260,7 @@ static bool take(const void* e) {
         }
         if (!lead) return false;
         if (game && !gui) {held |= game; return true;}
+        if (!gui && keyFirst && keyFirst(code)) return true;
         if (again && !gui) return true;
         taken[code] = true; give({p::kInKey, uint16_t(code), 1, 0, 0}); return true;
     }
@@ -275,11 +286,12 @@ static bool take(const void* e) {
     }
     case kButtonDown: case kButtonUp: {
         const uint8_t b = field<uint8_t>(e, 24); if (b >= 16) return false;
+        if (buttonFirst && (type == kButtonUp || (lead && !gui)) && buttonFirst(b, type == kButtonDown)) return true;
         if (type == kButtonUp) {if (!buttonTaken[b]) return false; buttonTaken[b] = false; give({p::kInMouseButton, b, 0, 0, 0}); return true;}
         if (!lead) return false;
         buttonTaken[b] = true; give({p::kInMouseButton, b, 1, 0, 0}); return true;
     }
-    case kWheel: if (!lead) return false; give({p::kInScroll, 0, int32_t(field<float>(e, 28) * 120), 0, 0}); return true;
+    case kWheel: if (!lead) return false; if (!gui && wheelFirst && wheelFirst(int(field<float>(e, 28) * 120))) return true; give({p::kInScroll, 0, int32_t(field<float>(e, 28) * 120), 0, 0}); return true;
     case kFocusLost: memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0}); return false;
     default: return false;
     }
