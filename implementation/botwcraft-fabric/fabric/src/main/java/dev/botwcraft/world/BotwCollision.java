@@ -54,9 +54,18 @@ public final class BotwCollision {
 		final BotwTri[] tris;
 		final double[] xf;
 		final double minX, minY, minZ, maxX, maxY, maxZ;
+		final long movedAt; // System.nanoTime() when it was last seen to travel, not only to tremble
+		final double fromX, fromZ; // where it was at the start of the present quarter of a second
+		final long fromAt;
 
-		Mover(int id, BotwTri[] tris, double[] xf) {
+		Mover(int id, BotwTri[] tris, double[] xf, @Nullable Mover before) {
 			this.id = id;
+			long now = System.nanoTime();
+			boolean first = before == null || now - before.fromAt > 4 * TRAVEL_NANOS, over = !first && now - before.fromAt >= TRAVEL_NANOS;
+			this.movedAt = first ? now - GIVES_NANOS : over && Math.hypot(before.fromX - xf[9], before.fromZ - xf[11]) > TRAVEL ? now : before.movedAt;
+			this.fromX = first || over ? xf[9] : before.fromX;
+			this.fromZ = first || over ? xf[11] : before.fromZ;
+			this.fromAt = first || over ? now : before.fromAt;
 			this.tris = tris;
 			this.xf = xf;
 			double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
@@ -140,6 +149,23 @@ public final class BotwCollision {
 		return result;
 	}
 
+	private static final long GIVES_NANOS = 500_000_000L, TRAVEL_NANOS = 250_000_000L;
+	private static final double TRAVEL = 0.04; // blocks
+
+	/** Something of the other game that can move stands in this box, higher than a step over its floor; {@code onItsWay}: and it is on its way. */
+	public static boolean movable(net.minecraft.world.phys.AABB box, boolean onItsWay) {
+		if (MOVERS.isEmpty()) {
+			return false;
+		}
+		long now = System.nanoTime();
+		for (Mover m : MOVERS.values()) {
+			if ((!onItsWay || now - m.movedAt < GIVES_NANOS) && m.maxY > box.minY + 0.7 && m.maxX >= box.minX && m.minX <= box.maxX && m.maxY >= box.minY && m.minY <= box.maxY && m.maxZ >= box.minZ && m.minZ <= box.maxZ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static void moversNear(net.minecraft.world.phys.AABB box, java.util.List<BotwTri> out) {
 		if (MOVERS.isEmpty()) {
 			return;
@@ -186,7 +212,7 @@ public final class BotwCollision {
 				tris[kept++] = t;
 			}
 		}
-		MOVERS.put(id, new Mover(id, java.util.Arrays.copyOf(tris, kept), xf));
+		MOVERS.put(id, new Mover(id, java.util.Arrays.copyOf(tris, kept), xf, MOVERS.get(id)));
 	}
 
 	private static volatile java.util.function.Predicate<net.minecraft.world.entity.Entity> smoothCollider = e -> false;

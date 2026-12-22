@@ -327,7 +327,9 @@ public final class BotwClient {
 		boolean known = BotwCollision.isKnown(bx, by - 1, bz) && BotwCollision.isKnown(bx, by, bz)
 			&& BotwCollision.isKnown(bx, by - BotwCollision.REGION_SIZE, bz);
 		// Release once there is actual ground below (or after a timeout, e.g. when mid-air on purpose).
-		boolean ready = known && (BotwCollision.hasSolidBelow(bx, by, bz, 12) || System.currentTimeMillis() - holdSince > 6000);
+		// Minecraft's own blocks carry the player as well: on a high tower there is no ground of the other game to wait for.
+		boolean onBlocks = !player.level().getBlockState(net.minecraft.core.BlockPos.containing(holdPos.x, holdPos.y - 0.1, holdPos.z)).isAir();
+		boolean ready = onBlocks || known && (BotwCollision.hasSolidBelow(bx, by, bz, 12) || System.currentTimeMillis() - holdSince > 6000);
 		if (ready && sky.inGame() && !sky.loading()) {
 			// BOTW's feet can sit a fraction of a voxel inside our ground layer. Minecraft's
 			// collision never pushes you out of a shape, so you'd drop through: lift out first.
@@ -351,7 +353,17 @@ public final class BotwClient {
 	private static Vec3 liftOutOfGeometry(LocalPlayer player, Vec3 pos) {
 		// Stand on the exact BOTW ground if it is slightly above the feet (up to 2.5 blocks).
 		double ground = BotwCollider.groundAt(pos.x, pos.y, pos.z, 2.5);
-		return !Double.isNaN(ground) && ground > pos.y ? new Vec3(pos.x, ground, pos.z) : pos;
+		double y = !Double.isNaN(ground) && ground > pos.y ? ground : pos.y;
+		// And on Minecraft's own blocks: the other game's numbers are coarser, and feet put a hair under a block's top
+		// are inside it for Minecraft: not standing, and stuck.
+		double half = player.getBbWidth() / 2 - 1.0E-4, top = y;
+		for (var shape : player.level().getBlockCollisions(player, new net.minecraft.world.phys.AABB(pos.x - half, y, pos.z - half, pos.x + half, y + 0.5, pos.z + half))) {
+			double over = shape.max(net.minecraft.core.Direction.Axis.Y);
+			if (over <= y + 0.5) {
+				top = Math.max(top, over);
+			}
+		}
+		return top > pos.y ? new Vec3(pos.x, top, pos.z) : pos;
 	}
 
 	private static void requestTeleport(Minecraft minecraft, double x, double y, double z, float yaw, float pitch) {
@@ -426,6 +438,11 @@ public final class BotwClient {
 			double perSecond = 1000.0 / Math.max(1.0, mc.tickMs);
 			mc.pushX = pushing ? (float) (blockedX * perSecond) : 0.0F;
 			mc.pushZ = pushing ? (float) (blockedZ * perSecond) : 0.0F;
+			// Only what can move is pushed: against a wall the other game's player would begin to climb.
+			double blocked = Math.hypot(blockedX, blockedZ);
+			if (pushing && blocked > 0.002 && BotwCollision.movable(player.getBoundingBox().expandTowards(blockedX / blocked * 0.15, 0, blockedZ / blocked * 0.15), false)) {
+				flags |= Proto.MC_PUSHING;
+			}
 			mc.x = feet.x;
 			mc.y = feet.y;
 			mc.z = feet.z;

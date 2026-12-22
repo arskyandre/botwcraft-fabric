@@ -91,7 +91,7 @@ static void hideLink() {
 // ---- once a frame, on the game's thread --------------------------------------------------------------------------------
 static double toMc(double v, int k) {return (v - kAnchor[k]) / kScale + kOrigin[k];}
 static double toGame(double v, int k) {return (v - kOrigin[k]) * kScale + kAnchor[k];}
-struct Told {std::atomic<uint64_t> drives{0}, places{0}; std::atomic<float> error{0}, worst{0}, step{1 / 60.f};};
+struct Told {std::atomic<uint64_t> drives{0}, places{0}; std::atomic<float> error{0}, worst{0}, step{1 / 60.f}, push{0};};
 static Told told;
 static float lastPlace[3]{}; static bool lastKnown = false;
 // The event that runs (a scene, a talk): the manager's own word for it, its name at +0x68. Told when it changes.
@@ -114,7 +114,9 @@ static bool firmGround(const Stage& st, const double* link, const p::McState& mc
     static uint64_t since = 0, last = 0; if (time - last > 1000) since = time;
     last = time; const auto f = ground::firmAt(); const bool here = std::hypot(f.at[0] - st.at[0], f.at[1] - st.at[1], f.at[2] - st.at[2]) < 1;
     const bool stands = !(linkState & (kInAir | kSwimming | kNotDriven)); const uint64_t waited = time - since;
-    const bool ready = here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > 1500);
+    // Minecraft's own blocks carry him too (a tower, a bridge): there is no ground of the game's to wait for then.
+    const bool carried = waited > 150 && (mc.flags & p::kMcOnGround);
+    const bool ready = carried || (here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > 1500));
     if (!ready && waited < (onTrip() ? 7500 : 4000)) return false;
     if (waited > 200 && std::hypot(link[0] - mc.curX, link[1] - mc.curY, link[2] - mc.curZ) > .3 && waited < 5000) {put(link); return false;}
     note("{\"event\":\"firm\",\"waited_ms\":%llu,\"ready\":%d,\"stands\":%d,\"drop\":%.3f}", (unsigned long long)waited, ready, stands, f.drop > 1e8 ? -1 : f.drop); last = 0; return true;
@@ -221,8 +223,18 @@ static void step(uint64_t) {
     static uint64_t fallingSince = 0; const uint64_t time = GetTickCount64();
     if (!(linkState & kInAir) || !(a.state.flags & p::kMcOnGround) || (linkState & kSwimming)) fallingSince = 0;
     else {if (!fallingSince) fallingSince = time; if ((time - fallingSince) % 2000 > 100 && (time - fallingSince) % 2000 < 500 && d[1] < .15f) speed[1] = std::min(speed[1], -1.5f);}
+    // What Steve walks against (what Minecraft's collision took from his step) Link presses against, and the game's physics
+    // moves it: a boulder. Steve's box stops him before Link, who is round and slimmer, would touch: so Link leans that way,
+    // farther and farther up to half a metre, till he touches and presses, as fast as Steve would walk. Nobody sees him.
+    // The game lets only a walking Link move things: his stick goes on as well (pad).
+    static float lean = 0; const float px = a.state.pushX, pz = a.state.pushZ, size = std::hypot(px, pz); const bool pushes = (a.state.flags & p::kMcPushing) && std::isfinite(size) && size > .05f && !(linkState & kSwimming);
+    lean = pushes ? std::min(.5f, lean + 2.5f * dt) : 0; told.push = lean;
+    if (pushes) {
+        speed[0] += px / size * lean / dt; speed[2] += pz / size * lean / dt;
+        const float most = std::clamp(size * float(kScale), 3.f, 9.f); if (const float fast = std::hypot(speed[0], speed[2]); fast > most) {speed[0] *= most / fast; speed[2] *= most / fast;}
+    }
     for (int k = 0; k < 3; k++) {velocity[k] = speed[k]; before[k] = at[k];}
-    drove = true; of = body; told.drives++;
+    drove = !pushes; of = body; told.drives++;   // a step against something says nothing of how long steps are
 }
 
 // ---- the camera --------------------------------------------------------------------------------------------------------
@@ -280,7 +292,7 @@ static void pad(uint64_t* buttons, int32_t* lx, int32_t* ly) {
     const auto& s = a.state; if (padAlso) padAlso(buttons);
     if (s.flags & p::kMcGuard) *buttons |= kZL;     // Steve's raised shield is Link's guard, and a click while it is up his parry
     if (s.flags & p::kMcParry) *buttons |= kA;
-    const double dx = s.curX - s.prevX, dz = s.curZ - s.prevZ, seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0; const float speed = float(std::hypot(dx, dz) / seconds);
+    const bool pushes = s.flags & p::kMcPushing; const double seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0, dx = s.curX - s.prevX + (pushes ? s.pushX * seconds : 0), dz = s.curZ - s.prevZ + (pushes ? s.pushZ * seconds : 0) /* where he goes, or would without what he pushes */; const float speed = float(std::hypot(dx, dz) / seconds);
     const bool idle = s.flags & (p::kMcScreenOpen | p::kMcDead | p::kMcSwimming | p::kMcFlying | p::kMcClimbing);
     if (lx && ly) *lx = *ly = 0;
     // The crouch: the left stick is pressed when Steve's sneak and Link's crouch differ, for a tenth of a second.

@@ -112,6 +112,7 @@ namespace botwcraft::proto
 		kMcPointer = 1u << 9,     // BOTW bridge: the arrow wheel is open: the mouse moves its pointer (cursor input), not the look
 		kMcGuard = 1u << 10,      // BOTW bridge (report 88, step 13): a shield of the game's is raised: Link guards (ZL)
 		kMcParry = 1u << 11,      // and a click while it is up: the game's parry (A), for 150 ms
+		kMcPushing = 1u << 12,    // BOTW bridge: what stops the player's step is something of the game's that can move (a boulder)
 	};
 
 	struct McState
