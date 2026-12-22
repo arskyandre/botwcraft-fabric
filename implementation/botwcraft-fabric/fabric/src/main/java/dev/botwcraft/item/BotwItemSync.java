@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
@@ -44,6 +46,8 @@ public final class BotwItemSync {
 	private static int lastSize;
 	private static long stableSince;
 	private static Map<String, Integer> lastBotw = Map.of();
+	/** How long the game's list was when it last refused something: another length may have room. */
+	private static int refusedSize;
 
 	/** Count anew (a save of the other game was loaded, and BotwSaves put back what the player carried with it). */
 	public static void rebase() {
@@ -136,6 +140,10 @@ public final class BotwItemSync {
 					mcOnly.merge(name, refused, Integer::sum);
 					synced.put(name, expected - refused);
 					BotwCraft.LOG.info("[BotwItems] the game refused {} {} (its pouch is full): they stay Minecraft's only", refused, name);
+					refusedSize = pouch.items().size();
+					if (BotwMatches.single(name) && b == 0) {
+						tellRefused(player, name);
+					}
 				}
 			}
 			int m = mc.getOrDefault(name, 0);
@@ -172,6 +180,35 @@ public final class BotwItemSync {
 				BotwCraft.LOG.info("[BotwItems] the game has {} {} now ({} before): {} wait in the pouch", b, name, s, b - inGame);
 			}
 			synced.put(name, b);
+		}
+		if (stable && !otherScreen && pouch.items().size() != refusedSize) {
+			refusedSize = pouch.items().size();
+			askHeldAgain(player, pouch);
+		}
+	}
+
+	/** What the player holds and the game refused is asked for again: its pouch has changed, a shield broke or was sold. */
+	private static void askHeldAgain(ServerPlayer player, BotwLink.Pouch pouch) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			String name = BotwMatches.botwName(player.getItemInHand(hand));
+			if (name == null || !BotwMatches.single(name) || BotwMatches.dish(name) || pending.containsKey(name) || mcOnly.getOrDefault(name, 0) <= 0) {
+				continue;
+			}
+			if (askSingle(player, pouch, name, 1)) {
+				mcOnly.merge(name, -1, Integer::sum);
+			}
+		}
+	}
+
+	/** A shield Link does not have guards against nothing of the game's, however high Steve holds it: say so. */
+	private static void tellRefused(ServerPlayer player, String name) {
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack stack = player.getItemInHand(hand);
+			if (name.equals(BotwMatches.botwName(stack))) {
+				player.sendSystemMessage(Component.literal(BotwItemInfo.of(name).shield() ? "Link's shield slots are full: this one won't guard" : "Link's pouch is full: this stays in Minecraft"), true);
+
+				return;
+			}
 		}
 	}
 

@@ -18,7 +18,7 @@ struct Root {
     shapes::Whole made; bool good = false, tile = false;
 };
 struct Region {uint64_t from = 0, hash = 0; bool sent = false;};
-struct Mover {uint64_t shape = 0, sign = 0, checked = 0, seen = 0; uint32_t id = 0, serial = 0; bool told = false; float xf[16]{}, sentXf[16]{}; std::vector<p::ColTri> local; float reach = 0;};
+struct Mover {bool grows = false; uint64_t shape = 0, sign = 0, checked = 0, seen = 0; uint32_t id = 0, serial = 0; bool told = false; float xf[16]{}, sentXf[16]{}; std::vector<p::ColTri> local; float reach = 0;};
 static std::unordered_map<uint64_t, Root> roots;
 static std::map<Key, Region> regions;
 static std::unordered_map<uint64_t, Mover> movers;
@@ -180,8 +180,9 @@ static void movingBodies(const physics::List& list, uint32_t own, const double* 
         auto found = movers.find(b.entity);
         if (found == movers.end()) {if (away > kMoverRange + 32) continue; found = movers.emplace(b.entity, Mover{}).first; found->second.id = ++ids;}
         auto& m = found->second; m.seen = list.number;
-        if (m.shape != b.shape || now - m.checked >= kCheckMs) {
+        if (m.shape != b.shape || m.grows || now - m.checked >= kCheckMs) {
             uint8_t type = 0; const uint64_t sign = shapes::signature(b.shape, type, scratch); m.checked = now;
+            m.grows = type == shapes::kConvexTransform;   // its scale can change from one step to the next: Cryonis's pillar
             if (m.shape != b.shape || sign != m.sign) {
                 shapes::Whole w; m.shape = b.shape; m.local.clear(); m.told = false; m.reach = 0;
                 if (shapes::whole(b.shape, {}, w, now, m.sign)) each(w, nullptr, [&](const p::ColTri& t) {if (m.local.size() < kMoverTriangles) m.local.push_back(t);}); else counts.unread++;

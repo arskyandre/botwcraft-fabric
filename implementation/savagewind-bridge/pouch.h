@@ -81,11 +81,21 @@ static void hands(uint64_t m, uint64_t link) {
         make(*i); note("{\"event\":\"hand\",\"place\":%d,\"name\":\"%s\",\"value\":%d}", k, w.name, i->value);
     }
 }
+struct Clothes {char name[64]{}; bool open = false;}; static Clothes clothes[3];   // asked for, from the head down
 static void wear(uint64_t m, int type, const char* name) {
     if (type < p::kPouchHead || type > p::kPouchLower) return;
-    Item* i = nullptr; {Held g(m + kLock); if (name[0] && (!(i = find(m, name, 0)) || i->type != type)) {note("{\"event\":\"wear\",\"refused\":\"%s\"}", name); return;} equip(m, type, i);}
+    Item* i = nullptr; bool same = true; {
+        Held g(m + kLock); if (name[0] && (!(i = find(m, name, 0)) || i->type != type)) {note("{\"event\":\"wear\",\"refused\":\"%s\"}", name); return;}
+        items(m, [&](Item& o) {same &= o.type != type || (o.equipped != 0) == (&o == i); return true;}); if (!same) equip(m, type, i);
+    }
+    if (same) return;   // he wears it: dressed again while the game dresses him itself, the first clothes stayed where they were
     if (i) make(*i); else {calls::String who("PauseMenuDataMgr"); const int k = placeOf(type); calls::call(kDefaultArmour, {calls::data<uint64_t>(kMaker), uint64_t(k), who}); takeBy[k] = GetTickCount64() + 8000; offered[k] = false;}
     note("{\"event\":\"wear\",\"type\":%d,\"name\":\"%s\"}", type, name);
+}
+
+static void dress(uint64_t m) {
+    if (control::screen & 3) return;   // the title, a save being loaded: the game dresses him
+    for (int k = 0; k < 3; k++) if (clothes[k].open) {clothes[k].open = false; wear(m, p::kPouchHead + k, clothes[k].name);}
 }
 
 // ---- things that come and go ---------------------------------------------------------------------------------------------------
@@ -144,7 +154,9 @@ static void requests(uint64_t m, uint64_t link) {
             int type = r.value; if (plain) {Held g(m + kLock); const Item* i = find(m, r.name, r.value); type = i ? i->type : -1;}
             if (good = type == p::kPouchBow || type == p::kPouchShield; good) hold(type == p::kPouchBow ? 2 : 1, r.name, none ? 0 : r.value);
         }
-        else if (r.kind == p::kPouchWear && (plain || none)) wear(m, r.value, r.name);
+        else if (r.kind == p::kPouchWear && (plain || none)) {
+            if (good = r.value >= p::kPouchHead && r.value <= p::kPouchLower; good) {auto& c = clothes[r.value - p::kPouchHead]; memcpy(c.name, r.name, 64); c.open = true;}
+        }
         else if (r.kind == p::kPouchCookThing && plain && r.value >= 0 && r.value < 5) {if (pot.size() <= size_t(r.value)) pot.resize(r.value + 1); pot[r.value] = r.name;}
         else if (r.kind == p::kPouchCook && r.value > 0 && size_t(r.value) <= pot.size()) {pot.resize(r.value); good = cook(pot); pot.clear();}
         else if (r.kind == p::kPouchEffect) good = effect(link, r.value & 0xFF, r.value >> 8 & 0xFF, r.value >> 16 & 0xFFFF);
@@ -172,7 +184,7 @@ static void tick() {
     const uint64_t link = control::link, m = manager(), now = GetTickCount64(); const bool there = m && link && game::latest().there;
     if (!there) {if (of) {of = 0; publish(0);} return;}
     if (of != link) {of = link; pot.clear(); putAway = {}; for (auto& w : wants) w = {}; for (auto& t : takeBy) t = 0;}   // a load: other items
-    if (control::minecraftThere) {requests(m, link); hands(m, link); take(link);}
+    if (control::minecraftThere) {requests(m, link); hands(m, link); dress(m); take(link);}
     if (now - saidAt >= 100) {saidAt = now; publish(m);}
 }
 static int hook() {calls::each.push_back(tick); return 1;}

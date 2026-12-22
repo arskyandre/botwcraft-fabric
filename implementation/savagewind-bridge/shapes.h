@@ -142,10 +142,13 @@ static bool round(uint8_t type, const float* a, const float* b, float r, const A
     else {const float h = .70710678f; ring(a, 0, r); ring(a, -r * h, r * h); pole(a, -r); ring(b, 0, r); ring(b, r * h, r * h); pole(b, r);}
     return piece(points, at, out);
 }
+static size_t sizeOf(uint8_t type) {
+    return type == kSphere ? 0x28 : type == kBox ? 0x30 : type == kCapsule ? 0x40 : type == kConvexTranslate ? 0x50 : type == kTriangle ? 0x60 : type == kHull || type == kCylinder ? 0x70 : 0x80;
+}
 static bool solid(uint64_t shape, const Affine& at, Solid& out, int depth = 0) {
     alignas(16) uint8_t h[0x80]{}; if (depth > 4 || !read(shape, h, 0x20)) return false;
     const uint8_t type = h[0xC];
-    const size_t size = type == kSphere ? 0x28 : type == kBox ? 0x30 : type == kCapsule ? 0x40 : type == kConvexTranslate ? 0x50 : type == kTriangle ? 0x60 : type == kHull || type == kCylinder ? 0x70 : 0x80;
+    const size_t size = sizeOf(type);
     auto word = [&](int o) {uint32_t f; memcpy(&f, h + o, 4); return f;};
     auto pointer = [&](int o) {uint64_t f; memcpy(&f, h + o, 8); return f;};
     auto real = [&](int o) {return reinterpret_cast<const float*>(h + o);};
@@ -210,12 +213,15 @@ static uint64_t mix(uint64_t h, const void* data, size_t n) {
     for (; n; p++, n--) h = (h ^ *p) * 1099511628211ull;
     return h;
 }
-static uint64_t headerHash(uint64_t shape, uint8_t* type = nullptr) {
+// A plain shape is hashed whole, with the one it wraps: Cryonis's pillar grows by a scale the game writes in place.
+static uint64_t headerHash(uint64_t shape, uint8_t* type = nullptr, int depth = 0) {
     uint8_t h[0x100]; if (!read(shape, h, 0x20)) return 0;
     if (type) *type = h[0xC];
-    const size_t n = h[0xC] == kMesh ? 0x100 : h[0xC] == kCompound ? 0x90 : h[0xC] == kHull || h[0xC] == kList ? 0x70 : 0x28;
+    const size_t n = h[0xC] == kMesh ? 0x100 : h[0xC] == kCompound ? 0x90 : h[0xC] == kList ? 0x70 : h[0xC] <= kConvexTransform || h[0xC] == kTransformed ? sizeOf(h[0xC]) : 0x28;
     if (!read(shape, h, n)) return 0;
-    memset(h + 8, 0, 4); return mix(1, h, n) | 1;   // +8: the count of references changes
+    uint64_t inner = 1, child = 0;
+    if (depth < 4 && (h[0xC] == kConvexTranslate || h[0xC] == kConvexTransform || h[0xC] == kTransformed)) {memcpy(&child, h + (h[0xC] == kTransformed ? 0x20 : 0x28), 8); inner = headerHash(child, nullptr, depth + 1);}
+    memset(h + 8, 0, 4); return mix(inner, h, n) | 1;   // +8: the count of references changes
 }
 static std::shared_ptr<const Solid> solidOf(uint64_t shape, uint64_t now) {
     const uint64_t header = headerHash(shape); if (!header) return nullptr;
