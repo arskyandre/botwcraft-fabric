@@ -15,10 +15,25 @@ static int numberOf(uint64_t screen) {
     for (int i = 0; i < count; i++) {uint64_t s = 0; if (get(list + i * 8, s) && s == screen) return known[screen] = i;}
     return -1;
 }
+// Link's hearts are Steve's, and Minecraft shows them: the game's own row is left out while he plays. It is a pane of the main
+// screen, found by the game's own search (f6f800) and only then hidden: its bit "visible" (+0x58) is down while Steve leads.
+constexpr uint64_t kHeartsName = 0x163ff62;
+static std::atomic<uint64_t> mainScreen{0};
+static void hearts() {
+    static uint64_t of = 0, pane = 0, table = 0; const uint64_t screen = mainScreen; if (!screen) return;
+    if (of != screen) {
+        of = screen; pane = table = 0; uint64_t layout = 0, root = 0; char text[17]{};
+        if (get(screen + 0x30, layout) && layout && get(layout + 0x18, root) && root) pane = calls::call(0xf6f800, {screen, calls::kMain + kHeartsName});
+        if (pane && (!read(pane + 0xB8, text, 16) || strcmp(text, "Pa_HeartGauge_00") || !get(pane, table))) pane = 0;
+        note("{\"event\":\"hearts_shown\",\"found\":%d}", pane != 0);
+    }
+    uint64_t now = 0; uint8_t flags = 0; if (!pane || !get(pane, now) || now != table || !get(pane + 0x58, flags)) return;
+    const uint8_t want = control::mode == control::kLead ? flags & ~1 : flags | 1; if (want != flags) *reinterpret_cast<uint8_t*>(pane + 0x58) = want;
+}
 static void (*drawBefore)(uint64_t*, void (*)(uint64_t*)) = nullptr;
 static void draw(uint64_t* cpu, void (*native)(uint64_t*)) {
     const int n = numberOf(cpu[0]);
-    if (n >= 0 && n < 256 && !bit(drawnBits, n)) {drawnBits[n / 64] |= 1ull << (n % 64); const auto name = nameOf(cpu[0]);
+    if (n >= 0 && n < 256 && !bit(drawnBits, n)) {drawnBits[n / 64] |= 1ull << (n % 64); const auto name = nameOf(cpu[0]); if (name == "MainScreen_00") mainScreen = cpu[0];
         for (auto hide : kHidden) if (name == hide) hiddenBits[n / 64] |= 1ull << (n % 64);
         note("{\"event\":\"screen_drawn\",\"number\":%d,\"name\":\"%s\",\"at\":%llu}", n, name.c_str(), (unsigned long long)cpu[0]);
     }
@@ -26,7 +41,7 @@ static void draw(uint64_t* cpu, void (*native)(uint64_t*)) {
     drawBefore(cpu, native);
 }
 static int hook(HMODULE game, uint64_t manager) {
-    screens = manager; drawBefore = control::runtime<decltype(drawBefore)>("rt_ui_layout_draw");
+    calls::each.push_back(hearts); screens = manager; drawBefore = control::runtime<decltype(drawBefore)>("rt_ui_layout_draw");
     if (drawBefore && replaceImport(game, "rt_ui_layout_draw", (void*)draw)) return 1;
     note("{\"event\":\"missing\",\"name\":\"rt_ui_layout_draw\"}"); return 0;
 }
