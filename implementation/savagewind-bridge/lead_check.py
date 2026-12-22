@@ -3,13 +3,7 @@ import json, pathlib, shutil, statistics, subprocess, sys, time
 import session as s
 from ground_check import lines, CLIENT
 
-number = 0
-
-
-def say(text):
-    global number; number += 1
-    with (s.LAB / 'input.txt').open('a') as f: f.write(f'{number} {text}\n')
-    time.sleep(.08)
+say = s.tell
 
 
 def shot(name):
@@ -36,7 +30,9 @@ def begin(changes=None):
 
 
 def end(game):
-    subprocess.run([sys.executable, '-B', str(CLIENT), 'stop'], capture_output=True, text=True); s.ask('exit'); print('game ended', game.wait(20))
+    subprocess.run([sys.executable, '-B', str(CLIENT), 'stop'], capture_output=True, text=True)
+    try: s.ask('exit'); print('game ended', game.wait(20))
+    except (OSError, ValueError, subprocess.TimeoutExpired): game.kill(); print('game did not answer (it crashed or hangs): closed', game.wait(20))   # this run's own game only
 
 
 if __name__ == '__main__':

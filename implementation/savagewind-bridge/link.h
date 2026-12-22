@@ -52,7 +52,7 @@ static void events() {
     }
     atom(t).store(tail, std::memory_order_release);
 }
-// Lines of lab/input.txt, each once: "<number> key <SDL scancode>", "down", "up", "text <words>" or "look <yaw> <pitch>", for tests.
+// Lines of lab/input.txt, each once: "<number> key <SDL scancode>", "down", "up", "text <words>", "look <yaw> <pitch>" or "go <x> <y> <z>" (Link's place in the game), for tests.
 static void typed() {
     static uint64_t checked = 0, done = 0; if (GetTickCount64() - checked < 50) return; checked = GetTickCount64();
     std::ifstream file(directory + "/input.txt"); std::string line;
@@ -68,6 +68,7 @@ static void typed() {
         else if (kind == "mouse") {int b = 1, on = 1; in >> b >> on; if (!control::buttonFirst || !control::buttonFirst(uint8_t(b), on != 0)) push({p::kInMouseButton, uint16_t(b), on != 0, 0, 0});}
         else if (kind == "wheel") {int n = 0; in >> n; if (!control::wheelFirst || !control::wheelFirst(n * 120)) push({p::kInScroll, 0, n * 120, 0, 0});}
         else if (kind == "look") {float y = 0, x = 0; in >> y >> x; control::yaw = y; control::pitch = x; control::lookSet = true;}
+        else if (kind == "go") {float to[3]{NAN, NAN, NAN}; in >> to[0] >> to[1] >> to[2]; if (std::isfinite(to[0] + to[1] + to[2])) control::go(to);}
         else if (kind == "lead") {int on = 1; in >> on; control::wanted = on != 0;}
         else if (kind == "call") calls::asked(in);
         else if (kind == "blow") actors::asked(in);

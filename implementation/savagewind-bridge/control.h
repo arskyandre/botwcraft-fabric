@@ -101,6 +101,13 @@ static bool eventNow() {
     if (event != was) {uint64_t text = 0; char name[48]{}; if (event && get(event + 0x68, text) && text) read(text, name, 47); for (char& c : name) if (c && !isalnum(uint8_t(c)) && c != '_' && c != '-') c = '?'; note("{\"event\":\"game_event\",\"on\":%d,\"name\":\"%s\"}", event != 0, name); was = event;}
     return event != 0;
 }
+// Link is brought to a place of the game's and held there until its ground has come and Steve leads again (eight seconds
+// at most). Savage Wind's own "teleport" finds his place by trying numbers all over the memory, the running stack too, and
+// at times the game dies of it.
+struct Trip {float to[3]{}; std::atomic<uint64_t> since{0};};
+static Trip trip;
+static bool onTrip() {const uint64_t since = trip.since; return since && GetTickCount64() - since < 8000;}
+static void go(const float* to) {std::copy_n(to, 3, trip.to); trip.since = GetTickCount64();}
 // Steve is let go when Minecraft has the ground he is put on: where Link stands, something under his feet; where he hangs in
 // the air or swims, the land around. Four seconds at most (nothing is there that the bridge can read). If he fell meanwhile, he is put back first.
 static bool firmGround(const Stage& st, const double* link, const p::McState& mc, uint64_t time) {
@@ -108,7 +115,7 @@ static bool firmGround(const Stage& st, const double* link, const p::McState& mc
     last = time; const auto f = ground::firmAt(); const bool here = std::hypot(f.at[0] - st.at[0], f.at[1] - st.at[1], f.at[2] - st.at[2]) < 1;
     const bool stands = !(linkState & (kInAir | kSwimming | kNotDriven)); const uint64_t waited = time - since;
     const bool ready = here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > 1500);
-    if (!ready && waited < 4000) return false;
+    if (!ready && waited < (onTrip() ? 7500 : 4000)) return false;
     if (waited > 200 && std::hypot(link[0] - mc.curX, link[1] - mc.curY, link[2] - mc.curZ) > .3 && waited < 5000) {put(link); return false;}
     note("{\"event\":\"firm\",\"waited_ms\":%llu,\"ready\":%d,\"stands\":%d,\"drop\":%.3f}", (unsigned long long)waited, ready, stands, f.drop > 1e8 ? -1 : f.drop); last = 0; return true;
 }
@@ -124,6 +131,11 @@ static void frame(const game::Sample& s) {
     else if (!freeSince) freeSince = time;
     if (next == kOff && freeSince && time - freeSince > 100) {put(link); next = kFollow;}
     if (next == kLead && !wanted) next = kFollow;
+    static uint64_t tripOf = 0; if (onTrip()) {   // Steve goes along, once Link is there; without him leading, a second is enough
+        const bool there = std::hypot(s.at[0] - trip.to[0], s.at[1] - trip.to[1], s.at[2] - trip.to[2]) < .5;
+        if (tripOf != trip.since && there) {tripOf = trip.since; if (next != kOff) {put(link); next = kFollow;}}
+        else if (tripOf == trip.since && (wanted ? mode == kLead : time - trip.since > 1000)) {note("{\"event\":\"went\",\"to\":[%.2f,%.2f,%.2f],\"ms\":%llu}", trip.to[0], trip.to[1], trip.to[2], (unsigned long long)(time - trip.since)); trip.since = 0;}
+    }
     const auto st = staged(); const bool arrived = fresh && mc.teleportAck == st.teleport;
     if (next == kFollow) {
         const double away = std::hypot(link[0] - st.at[0], link[1] - st.at[1], link[2] - st.at[2]);
@@ -166,6 +178,11 @@ static void step(uint64_t) {
     if (drove && of == body) {   // how long the last step really was, from how far the body went
         const float went = std::hypot(at[0] - before[0], at[2] - before[2]), v = std::hypot(speed[0], speed[2]);
         if (v > 1.5f && went > 0) {const float dt = went / v; if (dt > .004f && dt < .05f) told.step = told.step + (dt - told.step) * .05f;}
+    }
+    if (onTrip()) {
+        auto place = reinterpret_cast<float*>(body + kPlace), swept = reinterpret_cast<float*>(body + kSwept), velocity = reinterpret_cast<float*>(body + kLinear);
+        for (int k = 0; k < 3; k++) {const float d = trip.to[k] - at[k]; place[k] += d; swept[k] += d; swept[4 + k] += d; velocity[k] = 0;}
+        drove = false; return;
     }
     drove = false; if (mode != kLead || !a.valid) return;
     float to[3], d[3]; for (int k = 0; k < 3; k++) {to[k] = float(a.feet[k]); d[k] = to[k] - at[k];}

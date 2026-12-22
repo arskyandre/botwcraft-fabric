@@ -3,6 +3,8 @@
 Nothing in Savage Wind's folder is changed by this file: the saves and the settings are copies in lab/, and the
 bridge's library is named by an environment variable. (Savage Wind itself writes its log and shader cache there.)
 """
+import ctypes
+import ctypes.wintypes as w
 import json
 import os
 import pathlib
@@ -43,6 +45,52 @@ def prepare(changes):
     (LAB / 'savagewind.ini').write_text(text, encoding='utf-8')
 
 
+class Entry(ctypes.Structure):
+    _fields_ = [('size', w.DWORD), ('usage', w.DWORD), ('pid', w.DWORD), ('heap', ctypes.c_size_t), ('module', w.DWORD), ('threads', w.DWORD),
+                ('parent', w.DWORD), ('priority', ctypes.c_long), ('flags', w.DWORD), ('name', ctypes.c_char * 260)]
+
+
+class Game:
+    """The Savage Wind started here. At times it starts itself anew at once and the first program ends: then its child is followed, and no other."""
+    def __init__(self, first):
+        self.first, self.pid, self.handle, self.returncode = first, first.pid, None, None
+        self.k = ctypes.WinDLL('kernel32', use_last_error=True); self.k.OpenProcess.restype = self.k.CreateToolhelp32Snapshot.restype = w.HANDLE
+        for f in (self.k.WaitForSingleObject, self.k.TerminateProcess): f.argtypes = [w.HANDLE, w.DWORD]
+        self.k.CloseHandle.argtypes = [w.HANDLE]; self.k.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.c_void_p]
+        for f in (self.k.Process32First, self.k.Process32Next): f.argtypes = [w.HANDLE, ctypes.c_void_p]
+
+    def child(self):
+        """Held open from here on, so that its number cannot come to mean another program."""
+        shot = self.k.CreateToolhelp32Snapshot(2, 0); e = Entry(size=ctypes.sizeof(Entry)); more = self.k.Process32First(shot, ctypes.byref(e)); found = None
+        while more:
+            if e.parent == self.pid and e.name.lower() == b'savagewind.exe': found = e.pid; break
+            more = self.k.Process32Next(shot, ctypes.byref(e))
+        self.k.CloseHandle(shot)
+        if not found: return False
+        self.handle = self.k.OpenProcess(0x101001, False, found)   # wait, ask, end
+        if self.handle: self.pid = found; print('Savage Wind started itself anew:', found, flush=True)
+        return bool(self.handle)
+
+    def poll(self):
+        if self.returncode is not None: return self.returncode
+        if self.handle is None:
+            code = self.first.poll()
+            if code is None or self.child(): return None
+        elif self.k.WaitForSingleObject(self.handle, 0) == 0: n = w.DWORD(); self.k.GetExitCodeProcess(self.handle, ctypes.byref(n)); code = n.value
+        else: return None
+        self.returncode = code; return code
+
+    def wait(self, timeout=None):
+        until = time.monotonic() + (timeout if timeout is not None else 1e9)
+        while self.poll() is None:
+            if time.monotonic() > until: raise subprocess.TimeoutExpired('savagewind.exe', timeout)
+            time.sleep(.1)
+        return self.returncode
+
+    def kill(self):
+        if self.poll() is None: self.k.TerminateProcess(self.handle, 1) if self.handle else self.first.kill()
+
+
 def start(changes=None, extra=None):
     """Starts the game. local.json "settings" and `changes` are lines of savagewind.ini for the bridge's own copy."""
     unseen = {**({'fullscreen': '0'} if HEADLESS else {}), **({'volume': '0.00'} if HANDS_OFF else {}), **({'display': DISPLAY} if DISPLAY else {})}
@@ -55,11 +103,20 @@ def start(changes=None, extra=None):
                **({'SAVAGEWIND_HIDDEN': '1'} if HEADLESS else {}),
                **({'SAVAGEWIND_NO_USER_INPUT': '1', 'BOTWCRAFT_HANDS_OFF': '1', 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN': '0', 'SDL_WINDOW_ACTIVATE_WHEN_RAISED': '0', 'SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS': '0'} if HANDS_OFF else {}), **(extra or {}))
     # The bridge's C++ runtime is linked in, but a MinGW folder on the PATH must not give Savage Wind other DLLs.
-    return subprocess.Popen([str(exe())], cwd=home, env=env)
+    return Game(subprocess.Popen([str(exe())], cwd=home, env=env))
+
+
+def tell(text):
+    """A line for the bridge (link.h: typed). It takes each once, by a number that must be above the last."""
+    file = LAB / 'input.txt'; last = [int(l.split()[0]) for l in file.read_text().splitlines() if l.strip()] if file.exists() else []
+    with file.open('a') as f: f.write(f'{max(last, default=0) + 1} {text}\n')
+    time.sleep(.08)
 
 
 def ask(line, timeout=5):
     """One command to Savage Wind's own control port; its answer as a dictionary."""
+    # Not its "teleport": on its first use it looks for Link's place by trying numbers all over the memory, and the game can die of it.
+    if line.startswith('teleport '): tell('go ' + line[9:]); return {'ok': True, 'data': {'by': 'bridge'}}
     with socket.create_connection(('127.0.0.1', PORT), timeout=timeout) as s:
         s.sendall((line + '\n').encode())
         data = b''
