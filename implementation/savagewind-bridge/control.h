@@ -259,12 +259,12 @@ static void lookat(uint64_t camera) {
 
 // ---- Link's stick and buttons ------------------------------------------------------------------------------------------
 enum Pad : uint64_t {kA = 1, kB = 2, kX = 4, kY = 8, kStickL = 0x10, kZL = 0x100, kPlus = 0x400, kMinus = 0x800};
-static std::atomic<uint64_t> held{0};   // buttons of the game's held on the keyboard in play
+static std::atomic<uint64_t> held{0};   // buttons of the game's held on the keyboard
 // The runes (runes.h) have the mouse, some keys and the pad before Minecraft and Link's walk.
 static bool (*buttonFirst)(uint8_t, bool) = nullptr; static bool (*wheelFirst)(int) = nullptr; static bool (*keyFirst)(uint32_t) = nullptr; static void (*padAlso)(uint64_t*) = nullptr;
 static void pad(uint64_t* buttons, int32_t* lx, int32_t* ly) {
-    const auto a = now(); if (mode != kLead || !a.valid) return;
-    const auto& s = a.state; *buttons |= held; if (padAlso) padAlso(buttons);
+    *buttons |= held; const auto a = now(); if (mode != kLead || !a.valid) return;
+    const auto& s = a.state; if (padAlso) padAlso(buttons);
     if (s.flags & p::kMcGuard) *buttons |= kZL;     // Steve's raised shield is Link's guard, and a click while it is up his parry
     if (s.flags & p::kMcParry) *buttons |= kA;
     const double dx = s.curX - s.prevX, dz = s.curZ - s.prevZ, seconds = (s.tickMs > 1 ? s.tickMs : 50) / 1000.0; const float speed = float(std::hypot(dx, dz) / seconds);
@@ -306,11 +306,13 @@ static bool take(const void* e) {
         if (code == kScanF8 && minecraftThere) {if (down && !again) {wanted = !wanted; note("{\"event\":\"f8\",\"wanted\":%d}", wanted.load());} return true;}
         const uint64_t game = code == kScanG ? uint64_t(kA) : code == kScanBackspace ? uint64_t(kB) : 0;
         if (!down) {
-            if (game) held &= ~game;
-            if (!taken[code]) return lead && game;
+            const bool was = held & game; if (game) held &= ~game;
+            if (!taken[code]) return was || (lead && game);
             taken[code] = false; give({p::kInKey, uint16_t(code), 0, 0, 0}); return true;
         }
-        if (!lead) return false;
+        // G and Backspace stay A and B in the game's menus, talks, scenes and on Game Over; not in Savage Wind's own menu,
+        // where keys are chosen. The player's own keys for them (E, Shift) go to the game as ever.
+        if (!lead) {if (!game || !minecraftThere || !wanted || (screen & 512)) return false; held |= game; return true;}
         if (game && !gui) {held |= game; return true;}
         if (!gui && keyFirst && keyFirst(code)) return true;
         if (again && !gui) return true;
