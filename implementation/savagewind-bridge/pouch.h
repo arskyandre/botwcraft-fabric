@@ -16,6 +16,8 @@ struct Item {   // PouchItem, 0x298 bytes
     uint64_t table; Node node; int32_t type, use, value; uint8_t equipped, carried, pad[2]; uint64_t nameTable; const char* nameAt; int32_t nameRoom; char name[64]; int32_t gap; int32_t cook[5];   // a dish: hearts (quarters), seconds, price, effect and level (both floats)
     static Item* of(Node* n) {return reinterpret_cast<Item*>(reinterpret_cast<uint8_t*>(n) - offsetof(Item, node));}
 };
+// The item the game shows in its next "you got" window: Minecraft's own requests must not stay there.
+struct Newest {uint8_t *at, was[0x80]; explicit Newest(uint64_t m) : at(reinterpret_cast<uint8_t*>(m + 0x44540 + 0x18)) {memcpy(was, at, sizeof(was));} ~Newest() {memcpy(at, was, sizeof(was));}};
 static_assert(offsetof(Item, value) == 0x20 && offsetof(Item, nameTable) == 0x28 && offsetof(Item, name) == 0x3c && offsetof(Item, cook) == 0x80);
 
 static uint64_t manager() {return calls::data<uint64_t>(kManager);}
@@ -118,8 +120,40 @@ static void remove(uint64_t m, const char* name, int count) {
     }
 }
 // The game's own cooking of up to five things (an action of its events): the dish goes into the pouch.
+//
+// At a burning pot near Link it is the pot's own doing, with its scene (what CookPotRoot does with "Cook", 81af24): the dish is
+// cooked into the pot, and the scene gives it to Link and shows it. Else the dish comes at once.
+constexpr uint64_t kPotBrain = 0x1c4d818, kPotDish = 0x290, kCookingManager = 0x1d67b28, kCook = 0xd0247c, kCookScene = 0xd151f8, kSceneDish = 0xd028fc, kDoes = 0x1537800, kBurning = 0x15c5370, kLightPot = 0x81a998, kBloodMoon = 0x141a35c;
+static uint64_t potNear(const float* place, float range, uint64_t& pot) {   // the nearest one's brain (CookPotRoot)
+    uint64_t best = 0; float near2 = range * range;
+    actors::visit([&](uint64_t actor, const actors::Head&, const char* name) {
+        float m[12]; uint64_t a = 0, b = 0, brain = 0, of[2]{}; if (strncmp(name, "Item_CookSet", 12) || !get(actor + control::kActorMatrix, m)) return;
+        const float x = m[3] - place[0], y = m[7] - place[1], z = m[11] - place[2], d = x * x + y * y + z * z;
+        if (d < near2 && get(actor + 0x558, a) && get(a + 0x80, b) && get(b + 8, brain) && get(brain, of) && of[0] == calls::kMain + kPotBrain && of[1] == actor) {near2 = d; best = brain; pot = actor;}
+    });
+    return best;
+}
+static uint64_t burningPot(uint64_t& pot) {   // near Link
+    float link[12]; if (!get(control::link + control::kActorMatrix, link)) return 0;
+    const float place[3]{link[3], link[7], link[11]}; const uint64_t best = potNear(place, 6, pot); if (!best) return 0;
+    calls::String burning(reinterpret_cast<const char*>(calls::kMain + kBurning)); return calls::call(kDoes, {best, burning}) & 1 ? best : 0;
+}
+// A fire arrow at a pot, or flint and steel on it: its wood burns.
+static void lightPot(float x, float y, float z) {
+    calls::later([=] {const float place[3]{x, y, z}; uint64_t pot = 0; if (const uint64_t brain = potNear(place, 1.6f, pot)) {calls::call(kLightPot, {brain, 1}); note("{\"event\":\"pot_lit\"}");}});
+}
 static bool cook(const std::vector<std::string>& things) {
     std::deque<calls::String> names; for (int k = 0; k < 5; k++) names.emplace_back(k < int(things.size()) ? things[k].c_str() : "");
+    uint64_t pot = 0, cooking = 0; const uint64_t brain = burningPot(pot), at = calls::data<uint64_t>(kCookingManager);
+    if (brain && at && get(at, cooking) && cooking) {
+        alignas(8) uint8_t luck[8]{0, 1}; uint64_t worlds = 0, world = 0, times = 0, moon = 0;   // luck as at the game's pots: some dishes come out better, all of them under a blood moon
+        if (get(calls::kMain + 0x1d66460, worlds) && get(worlds, world) && world && get(world + 0x5c8, times) && times && get(times + 0x30, moon) && moon) luck[0] = calls::call(kBloodMoon, {moon}) & 1;
+        const uint64_t dish = brain + kPotDish;
+        if (calls::call(kCook, {cooking, names[0], names[1], names[2], names[3], names[4], dish, reinterpret_cast<uint64_t>(luck)}) & 1) {
+            calls::call(kSceneDish, {cooking, dish}); const bool scene = calls::call(kCookScene, {pot, dish, dish}) & 1; note("{\"event\":\"cook_scene\",\"scene\":%d,\"moon\":%d}", scene, luck[0]);
+            if (scene) return true;
+        }
+    }
     alignas(8) uint8_t action[0x80]{}; int32_t dishes = 1; *reinterpret_cast<const void**>(action + 0x20) = &dishes;
     for (int k = 0; k < 5; k++) memcpy(action + 0x28 + 16 * k, &names[k], 16);
     return calls::call(kCookAction, {reinterpret_cast<uint64_t>(action)}) & 1;
@@ -147,7 +181,7 @@ static void requests(uint64_t m, uint64_t link) {
     for (int n = 0; at < to && n < 8; n++) {   // no more in one frame
         p::PouchRequest r; memcpy(&r, ring + 0x80 + (at & (p::kPouchRequestEntries - 1)) * sizeof(r), sizeof(r)); r.name[63] = 0; tail.store(++at, std::memory_order_release);
         bool plain = r.name[0] != 0; for (const char* c = r.name; *c; c++) plain &= *c > 0x20 && *c < 0x7F && *c != '"' && *c != '\\'; const bool none = !r.name[0]; bool good = true;
-        if (r.kind == p::kPouchAdd && plain && r.value >= 0) {calls::String s(r.name); calls::call(kItemGet, {m, s, uint64_t(std::min(r.value, 100000)), 0});}
+        if (r.kind == p::kPouchAdd && plain && r.value >= 0) {calls::String s(r.name); Newest keep(m); calls::call(kItemGet, {m, s, uint64_t(std::min(r.value, 100000)), 0});}
         else if (r.kind == p::kPouchRemove && plain && r.value > 0) remove(m, r.name, std::min(r.value, 999));
         else if (r.kind == p::kPouchEquip && (plain || none)) hold(0, r.name, r.value);
         else if (r.kind == p::kPouchGear && (plain || none)) {

@@ -54,7 +54,9 @@ static void tick() {
 // From Minecraft, on the bridge's own thread: an arrow ended on the game's world (its flight's direction with it), and an
 // arrow of a special kind ended on the game's world or on a creature.
 static void landed(const p::McEvent& e) {
-    const bool special = (e.flags & 0xFF) == p::kSwingArrowEffect; Shot s; s.kind = special ? int(e.flags >> 8 & 0xFF) : 0; s.since = GetTickCount64(); if (s.kind >= int(std::size(kNames))) return;
+    const bool special = (e.flags & 0xFF) == p::kSwingArrowEffect; const int fire = int(e.flags >> 8 & 0xFF);
+    if (special && (fire == 1 || fire == p::kArrowLight)) pouch::lightPot(float(control::toGame(e.a, 0)), float(control::toGame(e.b, 1)), float(control::toGame(e.c, 2)));
+    Shot s; s.kind = special ? int(e.flags >> 8 & 0xFF) : 0; s.since = GetTickCount64(); if (s.kind >= int(std::size(kNames))) return;
     s.at[0] = float(control::toGame(e.a, 0)); s.at[1] = float(control::toGame(e.b, 1)); s.at[2] = float(control::toGame(e.c, 2));
     std::lock_guard g(lock); if (shots.size() >= 12) return;
     // Both are told of one arrow: the special kind takes the direction of the plain one, in its stead.

@@ -20,8 +20,9 @@ import net.minecraft.world.item.ItemStack;
  * BOTW bridge (report 88, step 11): a BOTW cooking pot, right-clicked (its stand-in, BotwActorEntity). Minecraft's
  * hopper screen with its five places, one thing cooked from each, and a Cook button (BotwPouchScreens). The game's own
  * cooking makes the dish from the things' names (the bridge's pouch request cook) and puts it in Link's pouch; the
- * dish then goes to the player's inventory, with its own numbers. The things are taken from the places at once; if
- * the game makes nothing (its food pouch full), they come back.
+ * dish then goes to the player's inventory, with its own numbers. The screen closes when the cooking begins: at a
+ * burning pot the game plays its own cooking scene, and its end brings the dish. The things are taken from the places
+ * at once; if the game makes nothing, they come back.
  *
  * <p>Only the game's things cook (a Minecraft match counts: an apple, a steak). What the places hold when the screen
  * closes goes back to the player.
@@ -29,13 +30,17 @@ import net.minecraft.world.item.ItemStack;
 public final class BotwPotMenu extends HopperMenu {
 	public static final String TITLE = "Cooking Pot";
 	public static final int BUTTON_COOK = 0;
-	private static final long ANSWER_MS = 10000, LIST_MS = 3000;
+	/** From the button to the dish: the game's scene lasts as long as its last window stays open. */
+	private static final long DISH_MS = 60000;
+	private static final int FOOD_SLOTS = 60;
+	/** The pot that cooks now (its screen is closed), or null. */
+	private static BotwPotMenu cooking;
 
-	private final ServerPlayer player;
+	private ServerPlayer player;
 	private final SimpleContainer pot;
-	/** A cooking in flight: its request's serial (0 none), when it was asked, when the game answered (0 not yet). */
+	/** A cooking in flight: its request's serial, and when it was asked. */
 	private int serial;
-	private long asked, answered;
+	private long asked;
 	/** The dishes of the pouch before it, by name and numbers; the things taken, for giving back. */
 	private Map<String, Integer> before = Map.of();
 	private final List<ItemStack> taken = new ArrayList<>();
@@ -58,13 +63,17 @@ public final class BotwPotMenu extends HopperMenu {
 		if (id != BUTTON_COOK || p != player) {
 			return false;
 		}
-		if (serial != 0) {
+		if (cooking != null) {
 			tell("The pot is cooking.");
 			return true;
 		}
 		BotwLink.Pouch pouch = BotwLink.readPouch();
 		if (!BotwLink.active() || pouch == null || !pouch.live() || !BotwItemSync.ready()) {
 			tell("The pot cooks only while the other game is on.");
+			return true;
+		}
+		if (pouch.items().stream().filter(item -> item.type() == Proto.POUCH_FOOD).count() >= FOOD_SLOTS) {
+			tell("The pouch has no room for another dish.");
 			return true;
 		}
 		List<String> names = new ArrayList<>();
@@ -103,7 +112,6 @@ public final class BotwPotMenu extends HopperMenu {
 		}
 		serial = s;
 		asked = System.currentTimeMillis();
-		answered = 0;
 		made = null;
 		before = dishes(pouch);
 		taken.clear();
@@ -112,34 +120,32 @@ public final class BotwPotMenu extends HopperMenu {
 		}
 		pot.setChanged();
 		BotwCraft.LOG.info("[BotwPot] cooking {} ({})", names, serial);
+		cooking = this;
+		player.closeContainer();
 		return true;
 	}
 
-	/** Each tick while the screen is open: follows a cooking in flight to its dish. */
-	@Override
-	public void broadcastChanges() {
-		step();
-		super.broadcastChanges();
+	/** Follows a cooking in flight to its dish. */
+	public static void tick(ServerPlayer player) {
+		if (cooking != null) {
+			cooking.player = player;
+			cooking.step();
+		}
+	}
+
+	/** A save of the game was loaded: what was in the pot belongs to the time before. */
+	static void forget() {
+		cooking = null;
 	}
 
 	private void step() {
-		if (serial == 0) {
-			return;
-		}
 		long now = System.currentTimeMillis();
 		BotwLink.Pouch pouch = BotwLink.readPouch();
 		if (pouch == null) {
 			return;
 		}
-		if (answered == 0 && pouch.done() - serial >= 0) {
-			answered = now;
-		}
-		if (answered != 0 && made == null) {
+		if (made == null && pouch.done() - serial >= 0) {
 			made = newDish(pouch);
-			if (made == null && now - answered > LIST_MS) {
-				fail("The pot made nothing (the game's food pouch may be full).");
-				return;
-			}
 		}
 		if (made != null) {
 			// the sync first counts the new dish as waiting in the pouch, then it leaves it for the player
@@ -152,14 +158,14 @@ public final class BotwPotMenu extends HopperMenu {
 				tell("Cooked: " + shown + ".");
 				BotwCraft.LOG.info("[BotwPot] cooked {} {}", made.name(), BotwItems.Dish.of(made));
 				done();
-			} else if (now - asked > ANSWER_MS) {
+			} else if (now - asked > DISH_MS) {
 				tell("Cooked: " + BotwNames.display(made.name()) + ". It waits in the BOTW pouch.");
 				done();
 			}
 			return;
 		}
-		if (now - asked > ANSWER_MS) {
-			fail("The other game did not answer.");
+		if (now - asked > DISH_MS) {
+			fail("The pot made nothing.");
 		}
 	}
 
@@ -206,7 +212,7 @@ public final class BotwPotMenu extends HopperMenu {
 	}
 
 	private void done() {
-		serial = 0;
+		cooking = null;
 		taken.clear();
 		made = null;
 	}

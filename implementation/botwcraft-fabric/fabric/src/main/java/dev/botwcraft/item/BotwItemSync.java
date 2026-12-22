@@ -54,6 +54,7 @@ public final class BotwItemSync {
 	public static void rebase() {
 		based = false;
 		BotwArmor.reset();
+		BotwPotMenu.forget();
 	}
 
 	/** The game's counts of the things kept by count. */

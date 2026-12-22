@@ -241,6 +241,19 @@ public class BotwActorEntity extends LivingEntity {
 		if (!this.entityData.get(COOK) || hand != InteractionHand.MAIN_HAND) {
 			return super.interact(player, hand, location);
 		}
+		ItemStack held = player.getItemInHand(hand);
+		if (held.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem) {
+			return super.interact(player, hand, location); // a bow is drawn, also at a pot: a fire arrow lights it
+		}
+		if (held.is(net.minecraft.world.item.Items.FLINT_AND_STEEL)) {
+			if (player instanceof ServerPlayer server && dev.botwcraft.net.BotwNet.isHost(server)) {
+				dev.botwcraft.link.BotwLink.pushEvent(Proto.EV_SWING, 0, (float) this.getX(), (float) this.getY(), (float) this.getZ(), 0.0F,
+					Proto.SWING_ARROW_EFFECT | Proto.ARROW_LIGHT << 8, Proto.WEAPON_UNARMED);
+				this.level().playSound(null, this.blockPosition(), net.minecraft.sounds.SoundEvents.FLINTANDSTEEL_USE, net.minecraft.sounds.SoundSource.BLOCKS);
+				held.hurtAndBreak(1, player, hand);
+			}
+			return InteractionResult.SUCCESS;
+		}
 		if (player instanceof ServerPlayer server && dev.botwcraft.net.BotwNet.isHost(server)) {
 			BotwPotMenu.open(server); // the pot cooks from the pouch of the player who plays the other game
 		}

@@ -37,6 +37,7 @@ public final class BotwPouch {
 			dev.botwcraft.item.BotwGear.tick(player);
 			dev.botwcraft.item.BotwArmor.tick(player);
 			dev.botwcraft.item.BotwItemSync.tick(player);
+			dev.botwcraft.item.BotwPotMenu.tick(player);
 		});
 		BotwLink.Pouch pouch = BotwLink.readPouch();
 		if (pouch == null) {
