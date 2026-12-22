@@ -75,6 +75,7 @@ static void publish(const std::vector<Tracked>& list) {
     }
     table->count = n; seq.store(v + 2, std::memory_order_release);
 }
+static bool isThing(uint32_t id) {std::lock_guard g(lock); for (const auto& t : tracked) if (t.id == id) return t.kind == kThing; return false;}
 // Who may have hurt Link: the enemy nearest to him, within 3.5 units.
 static bool nearest(uint32_t& id, char* name) {
     std::lock_guard g(lock); for (const auto& t : tracked) if (t.kind == kEnemy && t.life > 0 && t.distance < 3.5f) {id = t.id; snprintf(name, 40, "%s", t.name); return true;} return false;

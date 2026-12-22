@@ -105,6 +105,7 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include "pouch.h"
 #include "runes.h"
 #include "saves.h"
+#include "swing.h"
 #include "link.h"
 
 // A small stub before one of the runtime's functions: counts the call (and may run ours), then goes on into that
@@ -133,7 +134,7 @@ static void* stub(Watch* w) {
 }
 static Watch watches[] = {
     {"rt_vfr_update", nullptr, 0, 0, [](uint64_t) {game::frame(); control::frame(game::latest()); actors::frame(); hearts::frame();}},   // once per game frame, always on the same thread of the game's
-    {"rt_phys_tick", nullptr, 0, 0, [](uint64_t world) {physics::tick(world); if (world == physics::worlds[0]) control::step(world);}},   // each physics world, before its step
+    {"rt_phys_tick", nullptr, 0, 0, [](uint64_t world) {physics::tick(world); if (world == physics::worlds[0]) control::step(world); else if (world == physics::worlds[1]) swing::step();}},   // each physics world, before its step
 };
 
 extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
@@ -160,7 +161,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
-    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
+    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + frame::hook() + hearts::hook(game) + hud::hook(game, site(tables, "screen_mgr"));
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;

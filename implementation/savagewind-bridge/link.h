@@ -45,6 +45,7 @@ static void events() {
         // What a click of Minecraft's was on, for the log (the swing itself is Minecraft's): air, ground of the game's or a creature.
         else if ((e.flags & 0xFF) != p::kSwingHeld) {
             if ((e.flags & 0xFF) == p::kSwingActor) actors::clicked(e);
+            if ((e.flags & 0xFF) <= p::kSwingSurface || ((e.flags & 0xFF) == p::kSwingActor && actors::isThing(e.formId))) swing::asked(e);
             note("{\"event\":\"click\",\"on\":%u,\"id\":%u,\"at\":[%.3f,%.3f,%.3f],\"far\":%.3f}", e.flags & 0xFF, e.formId, e.a, e.b, e.c, e.d);
         }
     }

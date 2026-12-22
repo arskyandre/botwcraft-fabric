@@ -297,10 +297,14 @@ static bool take(const void* e) {
     }
 }
 using SDL_Keyboard_Focus = void* (*)();
-static bool relative(void* w, bool on) {window = w; relativeAsked = on; return relativeBefore(w, mode == kLead ? !minecraftScreen : on);}
+// BOTWCRAFT_HANDS_OFF=1 (tests while the computer is used for other things): the mouse and keyboard are never touched.
+static const bool handsOff = [] {char v[4]{}; return GetEnvironmentVariableA("BOTWCRAFT_HANDS_OFF", v, sizeof(v)) == 1 && v[0] == '1';}();
+static bool nothing() {return true;}
+static bool relative(void* w, bool on) {window = w; relativeAsked = on; return handsOff || relativeBefore(w, mode == kLead ? !minecraftScreen : on);}
 // Savage Wind waits for its events with SDL_WaitEventTimeout and takes what else is there with SDL_PollEvent: both
 // come by here, on its main thread.
 static void pointerNow() {
+    if (handsOff) return;
     // Whose the pointer is: hidden and held while Steve looks about, free in a screen of Minecraft's.
     static SDL_Keyboard_Focus focus = reinterpret_cast<SDL_Keyboard_Focus>((void*)GetProcAddress(GetModuleHandleA("SDL3.dll"), "SDL_GetKeyboardFocus"));
     if (!window && focus) window = focus();
@@ -310,15 +314,16 @@ static void pointerNow() {
         pointer = want; relativeBefore(window, want == 2 || (!want && relativeAsked)); if (want == 1 && textBefore) textBefore(window);
     }
 }
+static bool personal(const void* e) {const uint32_t type = field<uint32_t>(e, 0); return type >= kKeyDown && type < 0x500;}   // a key, a text, the mouse
 static bool poll(void* e) {
     pointerNow(); if (!e) return pollBefore(e);   // no event asked for: only whether there is one
-    while (pollBefore(e)) if (!take(e)) return true;
+    while (pollBefore(e)) if (handsOff ? !personal(e) : !take(e)) return true;
     return false;
 }
 static bool (*waitBefore)(void*, int32_t) = nullptr;
 static bool waitEvent(void* e, int32_t milliseconds) {
     pointerNow(); if (!e) return waitBefore(e, milliseconds);
-    for (; waitBefore(e, milliseconds); milliseconds = 0) if (!take(e)) return true;
+    for (; waitBefore(e, milliseconds); milliseconds = 0) if (handsOff ? !personal(e) : !take(e)) return true;
     return false;
 }
 
@@ -332,6 +337,10 @@ static int hook(HMODULE gameLibrary) {
     pollBefore = reinterpret_cast<bool (*)(void*)>((void*)GetProcAddress(sdl, "SDL_PollEvent")); relativeBefore = reinterpret_cast<bool (*)(void*, bool)>((void*)GetProcAddress(sdl, "SDL_SetWindowRelativeMouseMode"));
     textBefore = reinterpret_cast<bool (*)(void*)>((void*)GetProcAddress(sdl, "SDL_StartTextInput"));
     say("SDL_SetWindowRelativeMouseMode", relativeBefore && replaceImport(exe, "SDL_SetWindowRelativeMouseMode", (void*)relative, "SDL3.dll"));
+    if (handsOff) {
+        for (auto name : {"SDL_SetWindowMouseRect", "SDL_WarpMouseInWindow", "SDL_CaptureMouse", "SDL_HideCursor", "SDL_ShowCursor", "SDL_SetCursor", "SDL_StartTextInput"}) replaceImport(exe, name, (void*)nothing, "SDL3.dll");
+        note("{\"event\":\"hands_off\"}");
+    }
     say("SDL_PollEvent", pollBefore && replaceImport(exe, "SDL_PollEvent", (void*)poll, "SDL3.dll"));
     waitBefore = reinterpret_cast<bool (*)(void*, int32_t)>((void*)GetProcAddress(sdl, "SDL_WaitEventTimeout"));
     say("SDL_WaitEventTimeout", waitBefore && replaceImport(exe, "SDL_WaitEventTimeout", (void*)waitEvent, "SDL3.dll"));

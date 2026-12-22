@@ -16,6 +16,9 @@ ROOT = pathlib.Path(__file__).resolve().parent
 LAB = ROOT / 'lab'
 DLL = ROOT / 'build' / 'botwcraft_savagewind.dll'
 PORT = 47611
+HEADLESS = os.environ.get('BOTWCRAFT_HEADLESS') == '1'                      # for tests: no window
+HANDS_OFF = HEADLESS or os.environ.get('BOTWCRAFT_HANDS_OFF') == '1'        # for tests: no sound, and the mouse, keyboard and focus are left alone
+DISPLAY = os.environ.get('BOTWCRAFT_DISPLAY')                               # another display for this run: "2 NAME"
 
 
 def local(): return json.loads((ROOT / 'local.json').read_text(encoding='utf-8'))
@@ -42,12 +45,15 @@ def prepare(changes):
 
 def start(changes=None, extra=None):
     """Starts the game. local.json "settings" and `changes` are lines of savagewind.ini for the bridge's own copy."""
-    prepare({'start_at_continue': '1', 'discord_rpc': '0', **local().get('settings', {}), **(changes or {})})
+    unseen = {**({'fullscreen': '0'} if HEADLESS else {}), **({'volume': '0.00'} if HANDS_OFF else {}), **({'display': DISPLAY} if DISPLAY else {})}
+    prepare({'start_at_continue': '1', 'discord_rpc': '0', **local().get('settings', {}), **unseen, **(changes or {})})
     home = exe().parent
     env = dict(os.environ, SAVAGEWIND_GAME_LIB=str(DLL), BOTWCRAFT_DIR=LAB.as_posix(),
                BOTWCRAFT_GAME_LIB=str(home / 'extracted' / 'swgame.dll'),
                SAVAGEWIND_SAVE_DIR=(LAB / 'save').as_posix(), SAVAGEWIND_SETTINGS=(LAB / 'savagewind.ini').as_posix(),
-               SAVAGEWIND_CONTROL=str(PORT), SAVAGEWIND_NO_LAUNCHER='1', SAVAGEWIND_NO_UPDATE_CHECK='1', **(extra or {}))
+               SAVAGEWIND_CONTROL=str(PORT), SAVAGEWIND_NO_LAUNCHER='1', SAVAGEWIND_NO_UPDATE_CHECK='1',
+               **({'SAVAGEWIND_HIDDEN': '1'} if HEADLESS else {}),
+               **({'SAVAGEWIND_NO_USER_INPUT': '1', 'BOTWCRAFT_HANDS_OFF': '1', 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN': '0', 'SDL_WINDOW_ACTIVATE_WHEN_RAISED': '0', 'SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS': '0'} if HANDS_OFF else {}), **(extra or {}))
     # The bridge's C++ runtime is linked in, but a MinGW folder on the PATH must not give Savage Wind other DLLs.
     return subprocess.Popen([str(exe())], cwd=home, env=env)
 
