@@ -23,7 +23,8 @@ static VkPipeline pipeline(VkShaderModule vert, VkShaderModule frag, std::initia
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_FALSE};
     VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, nullptr, 1, nullptr};
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO}; raster.cullMode = cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE; raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; raster.lineWidth = 1;
-    if (bias) {raster.depthBiasEnable = VK_TRUE; raster.depthBiasConstantFactor = 4; raster.depthBiasSlopeFactor = 2;}
+    if (bias) {   // into a shadow layer: what is nearer to the sun than the layer begins still casts, as the game's own things do
+        raster.depthClampEnable = VK_TRUE; raster.depthBiasEnable = VK_TRUE; raster.depthBiasConstantFactor = 4; raster.depthBiasSlopeFactor = 2;}
     VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO}; samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO}; if (depthFormat) {depth.depthTestEnable = VK_TRUE; depth.depthWriteEnable = mix == kNoMix; depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;}
     VkPipelineColorBlendAttachmentState mixes[4]{}; for (auto& m : mixes) {
@@ -104,7 +105,7 @@ static float toGame(double v, int k) {return float((v - kOrigin[k]) * kScale + k
 struct Planes {
     float n[6][4];
     explicit Planes(const float* m) {for (int i = 0; i < 6; i++) {float l = 0; for (int k = 0; k < 4; k++) n[i][k] = m[12 + k] + (i & 1 ? -1 : 1) * m[i / 2 * 4 + k]; for (int k = 0; k < 3; k++) l += n[i][k] * n[i][k]; l = std::sqrt(l); if (l > 1e-9f) for (float& f : n[i]) f /= l;}}
-    bool holds(const float* c, float radius) const {for (auto& q : n) if (q[0] * c[0] + q[1] * c[1] + q[2] * c[2] + q[3] < -radius) return false; return true;}
+    bool holds(const float* c, float radius, bool nearer = false) const {for (auto& q : n) if (!(nearer && &q == &n[4]) && q[0] * c[0] + q[1] * c[1] + q[2] * c[2] + q[3] < -radius) return false; return true;}
 };
 static scene::World frame;   // this frame's
 static std::shared_ptr<const scene::Batches> posed; static float posedFeet[3]{};   // Steve in Link's place, in a scene of the game's
@@ -119,7 +120,7 @@ static uint32_t gather(Job& j, const View& view, Which which) {
         for (auto& s : *w.sections) {
             if (which == kBlended ? s.count == s.split : !s.split) continue;
             float c[3], away = 0; for (int k = 0; k < 3; k++) {c[k] = toGame(s.at[k] * 16. + 8, k); const float d = c[k] - view.eye[k]; away += d * d;}
-            if (planes.holds(c, radius)) seen.push_back({away, &s});
+            if (planes.holds(c, radius, which == kCaster)) seen.push_back({away, &s});
         }
         if (which == kBlended) std::sort(seen.begin(), seen.end(), [](auto& a, auto& b) {return a.first > b.first;});   // the farthest first
         else if (which == kSolid) std::sort(seen.begin(), seen.end(), [](auto& a, auto& b) {return a.first < b.first;});  // the nearest first: less is painted over
