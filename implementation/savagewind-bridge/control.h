@@ -84,6 +84,14 @@ static void unitsOf(uint64_t actor, std::vector<uint64_t>& out) {
     if (!get(actor + kActorModel, model) || !get(model + 0x30, list) || !get(model + 0x38, count) || count > 64) return;
     for (uint32_t i = 0; i < count; i++) if (get(list + 0x20 * i, unit) && unit && !(unit & 7)) out.push_back(unit);
 }
+// The game gives the slate the visibility of Link's body anew in every frame. So it is made visible again after that, when the
+// frame's camera is set.
+static uint64_t slateUnits[4]{};   // the game's thread only
+static void (*slateWorn)(uint64_t unit) = nullptr;   // puts it where Steve's hip is (demo.h)
+static void showSlate() {
+    if (!inScene) return;
+    for (auto unit : slateUnits) if (uint32_t flags = 0; unit && get(unit + kUnitFlags, flags) && !(flags & kUnitVisible)) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags | kUnitVisible;
+}
 static void hideLink() {
     const uint64_t actor = link; std::vector<uint64_t> units, slate; const bool hide = mode == kLead || inScene;
     if (actor && (hide || !hiddenUnits.empty())) {
@@ -98,7 +106,8 @@ static void hideLink() {
         if (hide && std::find(slate.begin(), slate.end(), unit) == slate.end()) {if (flags & kUnitVisible) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags & ~kUnitVisible; else if (!ours) continue; kept.push_back(unit);}
         else if (ours) *reinterpret_cast<uint32_t*>(unit + kUnitFlags) = flags | kUnitVisible;
     }
-    hiddenUnits.swap(kept);
+    hiddenUnits.swap(kept); for (size_t i = 0; i < std::size(slateUnits); i++) slateUnits[i] = i < slate.size() ? slate[i] : 0;
+    showSlate();
 }
 
 // ---- once a frame, on the game's thread --------------------------------------------------------------------------------
@@ -430,17 +439,24 @@ using SDL_Keyboard_Focus = void* (*)();
 // BOTWCRAFT_HANDS_OFF=1 (tests while the computer is used for other things): the mouse and keyboard are never touched.
 static const bool handsOff = [] {char v[4]{}; return GetEnvironmentVariableA("BOTWCRAFT_HANDS_OFF", v, sizeof(v)) == 1 && v[0] == '1';}();
 static bool nothing() {return true;}
-static bool relative(void* w, bool on) {window = w; relativeAsked = on; return handsOff || relativeBefore(w, mode == kLead ? !minecraftScreen : on);}
+// Whose the pointer is: 2 hidden and held while Steve looks about, and in the game's scenes, talks and loading, where there is nothing to
+// point at; 1 free in a screen of Minecraft's; 0 as Savage Wind has it: in the game's menus, its map, Savage Wind's own menu, as Link.
+static int pointerWanted() {
+    if (mode == kLead) return minecraftScreen ? 1 : 2;
+    return wanted && minecraftThere && !(screen & (1 | 4 | 8 | 256 | 512)) ? 2 : 0;
+}
+static bool relative(void* w, bool on) {window = w; relativeAsked = on; const int want = pointerWanted(); return handsOff || relativeBefore(w, want ? want == 2 : on);}
 // Savage Wind waits for its events with SDL_WaitEventTimeout and takes what else is there with SDL_PollEvent: both
 // come by here, on its main thread.
 static void pointerNow() {
+    static int told = -1; const int want = pointerWanted(); if (want != told) {told = want; note("{\"event\":\"pointer\",\"want\":%d,\"screens\":%d}", want, screen.load());}
     if (handsOff) return;
-    // Whose the pointer is: hidden and held while Steve looks about, free in a screen of Minecraft's.
     static SDL_Keyboard_Focus focus = reinterpret_cast<SDL_Keyboard_Focus>((void*)GetProcAddress(GetModuleHandleA("SDL3.dll"), "SDL_GetKeyboardFocus"));
     if (!window && focus) window = focus();
-    static int pointer = -1; const int want = mode == kLead ? (minecraftScreen ? 1 : 2) : 0;
+    static int pointer = -1; static bool led = false; const bool lead = mode == kLead;
+    if (led && !lead) {memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0});}
+    led = lead;
     if (window && want != pointer) {
-        if (pointer > 0 && !want) {memset(taken, 0, sizeof(taken)); memset(buttonTaken, 0, sizeof(buttonTaken)); held = 0; give({p::kInReleaseAll, 0, 0, 0, 0});}
         pointer = want; relativeBefore(window, want == 2 || (!want && relativeAsked)); if (want == 1 && textBefore) textBefore(window);
     }
 }
@@ -459,7 +475,7 @@ static bool waitEvent(void* e, int32_t milliseconds) {
 
 static void (*lookatBefore)(uint64_t) = nullptr;
 static void (*looked)(const float*) = nullptr;   // the camera as the game goes on with it (frame.h)
-static void lookatOurs(uint64_t camera) {lookatBefore(camera); if (!isView(camera)) return; lookat(camera); if (looked) looked(reinterpret_cast<float*>(camera + 0x38));}
+static void lookatOurs(uint64_t camera) {lookatBefore(camera); if (!isView(camera)) return; showSlate(); if (inScene && slateUnits[0] && slateWorn) slateWorn(slateUnits[0]); lookat(camera); if (looked) looked(reinterpret_cast<float*>(camera + 0x38));}
 static int hook(HMODULE gameLibrary) {
     int placed = 0; auto say = [&](const char* name, bool good) {if (good) placed++; else note("{\"event\":\"missing\",\"name\":\"%s\"}", name);};
     lookatBefore = runtime<void (*)(uint64_t)>("rt_lookat"); say("rt_lookat", lookatBefore && replaceImport(gameLibrary, "rt_lookat", (void*)lookatOurs));

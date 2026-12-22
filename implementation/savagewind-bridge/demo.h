@@ -15,7 +15,7 @@ struct Pose {Bone b[bCount]; float actor[12];};   // actor: rows, the place in t
 static int why = 0;                                // what was wrong with the last pose, for the log
 
 static bool bones(Pose& out) {
-    static uint64_t known = 0; static uint32_t index[bCount]; std::vector<uint64_t> units; const uint64_t link = control::link;
+    static thread_local uint64_t known = 0; static thread_local uint32_t index[bCount]; std::vector<uint64_t> units; const uint64_t link = control::link;
     why = 1; if (!link || !get(link + control::kActorMatrix, out.actor)) return false; for (float f : out.actor) if (!std::isfinite(f)) return false;
     control::unitsOf(link, units); why = 2;
     for (auto unit : units) {
@@ -86,6 +86,21 @@ static bool parts(const Pose& link, Part out[7]) {
         put(s ? 3 : 4, limb(chest, to), {x * 5 * u, 22 * u, 0}, pelvis + of(chest, {x * 5 * u, 10 * u, 0}) * kReal);
     }
     return true;
+}
+
+// The slate hangs at Link's hip, and Steve is wider: most of it would be inside him. While it is worn it goes out to his side;
+// taken in the hand, it is where Link's hand is. Once a frame, on the game's thread, after the game has placed the bones.
+constexpr float kWorn[3]{.213f, -.037f, .063f}, kOutward = .07f;   // in the hips' frame, measured (its middle: between the hip joints)
+static void wearSlate(uint64_t unitAt) {
+    static float left[4]{}; static uint64_t told = 0; uint64_t skeleton = 0, world = 0, res = 0; uint16_t count = 0; Bone first; Pose link;
+    if (!get(unitAt + 0x118, skeleton) || !skeleton || !get(skeleton, res) || !get(res + 0x3C, count) || !count || count > 64 || !get(skeleton + 0x20, world) || !world || !get(world, first) || !bones(link)) return;
+    const auto& b = link.b; Turn hips; hips.x = at(b[bLegL]) - at(b[bLegR]); if (!unit(hips.x)) return;
+    const Vec middle = (at(b[bLegL]) + at(b[bLegR])) * .5f, spine = at(b[bSpine]) - middle; hips.y = spine - hips.x * dot(spine, hips.x); if (!unit(hips.y)) return; hips.z = cross(hips.x, hips.y);
+    const bool ours = !memcmp(left, first.at, sizeof(left)); const Vec from = at(first) - middle, d = Vec{dot(from, hips.x), dot(from, hips.y), dot(from, hips.z)} - Vec{kWorn[0], kWorn[1], kWorn[2]};
+    const float off = std::sqrt(dot(d, d)), out = kOutward * std::clamp((.2f - off) / .1f, 0.f, 1.f);
+    if (const uint64_t time = GetTickCount64(); time - told >= 1000) {told = time; note("{\"event\":\"slate\",\"bones\":%u,\"at\":[%.3f,%.3f,%.3f],\"out\":%.3f,\"ours\":%d}", count, d[0] + kWorn[0], d[1] + kWorn[1], d[2] + kWorn[2], out, ours);}
+    if (ours || !(out > 0)) return;   // not placed anew since: once is enough
+    for (uint32_t i = 0; i < count; i++) {Bone one; if (!get(world + 0x40ull * i, one)) return; for (int k = 0; k < 3; k++) one.at[k] += hips.x[k] * out; memcpy(reinterpret_cast<void*>(world + 0x40ull * i + 0x30), one.at, sizeof(one.at)); if (!i) memcpy(left, one.at, sizeof(left));}
 }
 
 // Steve for this frame, on the drawing thread: the standing body, posed. feet: where the game has Link.

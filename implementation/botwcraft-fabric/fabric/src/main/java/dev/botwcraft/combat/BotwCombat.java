@@ -185,6 +185,16 @@ public final class BotwCombat {
 	}
 
 	/**
+	 * BOTW bridge: what a hit of Minecraft's own does to the player. A witch's potion of harming takes 6, all of the three
+	 * hearts Link begins with: it takes half of the player's full health at most, so one alone never kills from full health.
+	 * From six hearts on it is Minecraft's own again.
+	 */
+	public static float fairDamage(ServerPlayer player, DamageSource source, float damage) {
+		return source.getEntity() instanceof net.minecraft.world.entity.monster.Witch && source.is(net.minecraft.world.damagesource.DamageTypes.INDIRECT_MAGIC)
+			? Math.min(damage, player.getMaxHealth() / 2.0F) : damage;
+	}
+
+	/**
 	 * BOTW hit the player. Runs on the server thread. {@code kind} is a Proto.HURT_* value and
 	 * {@code botwDamage} is what BOTW would have taken off the player's health.
 	 */

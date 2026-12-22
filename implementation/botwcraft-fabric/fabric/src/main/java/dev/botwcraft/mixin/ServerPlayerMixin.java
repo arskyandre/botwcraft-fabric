@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -22,6 +23,12 @@ public abstract class ServerPlayerMixin {
 		if (entity instanceof BotwActorEntity proxy) {
 			proxy.markCritical();
 		}
+	}
+
+	/** BOTW bridge: a witch's potion is weaker while the player has few hearts. */
+	@ModifyVariable(method = "hurtServer", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private float botwcraft$fairDamage(float damage, net.minecraft.server.level.ServerLevel level, DamageSource source) {
+		return BotwCombat.fairDamage((ServerPlayer) (Object) this, source, damage);
 	}
 
 	/** Dying in Minecraft is dying in BOTW: the host's through the link, a guest's through theirs. */

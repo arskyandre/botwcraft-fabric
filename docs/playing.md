@@ -67,7 +67,8 @@ save, and what Steve carries goes back to that save too.
 - The game's fire is Minecraft's fire: fire resistance and fire protection count.
 - Arrows are the game's where they land: fire, ice, shock, bomb and ancient arrows do there what they do for Link.
 - A stone Talus is hurt only at its ore, as in the game.
-- Minecraft's creatures come at night, and blows and arrows work on them as in Minecraft.
+- Minecraft's creatures come at night, and blows and arrows work on them as in Minecraft. A witch's potion takes half of
+  Steve's full health at most, so one alone does not kill him while he has few hearts.
 
 ## Things
 
