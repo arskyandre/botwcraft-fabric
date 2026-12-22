@@ -307,7 +307,7 @@ static void armorAsk(const char* name,int slot,int value){Request r{};r.remove=-
 // own, these three do not hurt Link). Kinds as BotwArrows: 1 fire, 2 ice, 3 shock, 4 bomb (5 ancient: none).
 // Explode alone draws nothing (no effect link in ActorInfo, route-450). An explosive barrel set off by it gave the red blast
 // in route-452/453, but in play (route-461) the barrel was often not ready in time and stayed: not used. The real arrows
-// of the game are to replace all of this (the user, 2026-10-20).
+// of the game are to replace all of this (decided 2026-10-20).
 static void arrowEffect(int kind,const float at[3]){
     static const char* const kMade[]{"","ExpandFireField","ExpandIceField","ThunderRodLv1Thunder","Explode",""};
     if(kind<1||kind>5||!kMade[kind][0]){event("{\"event\":\"actor_spawn\",\"state\":\"arrow-effect-none\",\"kind\":%d}",kind);return;}

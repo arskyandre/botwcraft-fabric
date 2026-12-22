@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * BOTW bridge (report 88, step 12; the user's design of 2026-10-20): the arrow wheel. Holding the mouse wheel's button
+ * BOTW bridge (report 88, step 12; the design of 2026-10-20): the arrow wheel. Holding the mouse wheel's button
  * for 0.3 s opens a wheel of the kinds of arrow the player carries; moving the mouse points at one (the camera stays
  * still), and letting go picks it: the wheel shrinks away and the picked arrow flies to the arrow icon beside the
  * hotbar (ArrowHud). A short click is Minecraft's own (pick block). Only with the other game on.
@@ -36,7 +36,7 @@ public final class ArrowWheel {
 	private static List<Integer> kinds = List.of();
 	private static int pointed = -1, picked = -1;
 	private static float px, py;
-	/** How far each place has grown into the highlight (0 to 1), eased toward the one pointed at (the user, 2026-10-20). */
+	/** How far each place has grown into the highlight (0 to 1), eased toward the one pointed at (design of 2026-10-20). */
 	private static final float[] grow = new float[BotwArrows.KINDS.length];
 	private static final float GROW_MS = 90.0F;
 	private static long drawnAt;

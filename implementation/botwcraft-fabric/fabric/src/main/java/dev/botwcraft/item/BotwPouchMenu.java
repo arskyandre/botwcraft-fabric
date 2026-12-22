@@ -69,7 +69,7 @@ public final class BotwPouchMenu extends ChestMenu {
 
 	/**
 	 * A place of the pouch. Minecraft's slots take anything by default, and the pouch keeps nothing put in it (the
-	 * user's test, 2026-10-18: planks put there were lost). Here only the game's things go in, into an empty place,
+	 * play test, 2026-10-18: planks put there were lost). Here only the game's things go in, into an empty place,
 	 * and they go back to wait in the pouch; what the pouch does not take stays on the cursor.
 	 */
 	static final class PouchSlot extends Slot {

@@ -233,7 +233,7 @@ def run(seconds):
         previous_archived()
         out = numbered();owned = None
         # Already archived above. Remove only stale rolling outputs in this lab.
-        import recycle  # User rule: recycle bin, never direct deletion.
+        import recycle  # Project rule: recycle bin, never direct deletion.
         for pattern in ('native-region-slot-*.json', 'frames.jsonl.[12]', 'poses.csv.[12]'):
             recycle.recycle(*LAB.glob(pattern))
         save(out / 'run.json', {'seconds': seconds, 'expected_feet': ANCHOR, 'started_unix': time.time()})

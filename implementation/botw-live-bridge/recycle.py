@@ -1,4 +1,4 @@
-"""Send files to the Windows recycle bin instead of deleting them (user rule)."""
+"""Send files to the Windows recycle bin instead of deleting them (project rule)."""
 import ctypes
 import pathlib
 from ctypes import wintypes

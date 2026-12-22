@@ -14,11 +14,11 @@ import net.minecraft.world.item.Items;
  * of the game as they reach the player (crafted, found, picked up), with their enchantments, name and wear.
  *
  * <p>Swords: wooden the Tree Branch, stone, copper and gold the Traveler's Sword, iron the Soldier's Broadsword, diamond
- * the Knight's Broadsword. Armour (weak, made stronger by the Great Fairies as in the game; the user, 2026-10-20):
+ * the Knight's Broadsword. Armour (weak, made stronger by the Great Fairies as in the game; design of 2026-10-20):
  * leather, chainmail, copper and gold the Hylian set (3 a piece), iron the Soldier's (4), diamond the Soldier's with one
  * star (7), netherite the Ancient with one star (7: with none it would be 4, less than the diamond it is made from).
  * A bow becomes the Traveler's Bow and a shield the Wooden Shield (step 13; a shield's banner is lost).
- * Tools stay Minecraft's (the user, 2026-10-20), and so do netherite swords, crossbows and boots. Without the game's numbers (no copy of the game read) nothing changes.
+ * Tools stay Minecraft's (design of 2026-10-20), and so do netherite swords, crossbows and boots. Without the game's numbers (no copy of the game read) nothing changes.
  */
 public final class BotwCrafted {
 	private BotwCrafted() {
