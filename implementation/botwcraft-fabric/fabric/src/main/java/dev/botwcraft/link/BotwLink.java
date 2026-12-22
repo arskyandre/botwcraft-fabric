@@ -162,8 +162,7 @@ public final class BotwLink {
 	}
 
 	/**
-	 * The program the other game runs in, or null. Asked of Windows here: Java's own ProcessHandle.info() keeps 64 KB on
-	 * the stack for the name, more than the JVM leaves free there, and Minecraft was gone without a word.
+	 * The program the other game runs in, or null. Asked of Windows, with the least rights that are enough.
 	 */
 	public static java.nio.file.Path botwProgram() {
 		Linker linker = Linker.nativeLinker();
