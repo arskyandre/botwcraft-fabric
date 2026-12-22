@@ -14,7 +14,8 @@ No game files are in this download. You need your own copies of the games.
 WHAT YOU NEED
 -------------------------------------------------------------------
 
-[ ] Windows 10 or 11, 64-bit, with 16 GB of memory (RAM).
+[ ] Windows 10 or 11, 64-bit, with 16 GB of memory (RAM). With 16 GB the two games use
+    nearly all of it: close your browser and other big programs before you play.
 [ ] Savage Wind Recomp, already set up and working with your own copy of Breath of the
     Wild for Switch, version 1.9.0:  https://github.com/Revivedx/SavageWindRecomp
     BotwCraft was made and tested with Savage Wind 0.6.0-alpha.6. Another version may not

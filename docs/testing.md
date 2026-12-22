@@ -61,5 +61,8 @@ picture of the game is taken before Minecraft's HUD is drawn on it.
 - Give the test's Steve resistance (`/effect give @s resistance 600 4 true`): bees and wolves end tests.
 - Empty his hand first: a rune in the hand changes the view.
 - A full pouch takes no more weapons. A test that gives weapons should look at how many there are.
+- A Minecraft started by hand like a player's needs the Java options of Mojang's own launcher. Without
+  `-XX:StackShadowPages=32` its shader libraries crash Java, at times, and it is gone without a word.
+- One good run proves little when a fault comes only at times: start it several times.
 - Teleport on or a little above the ground; under it, he falls.
 - Test the thing that was asked for, not something beside it, and run the old library once for the "before" picture.
