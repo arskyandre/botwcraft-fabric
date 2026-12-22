@@ -148,7 +148,8 @@ static Answer batches(const uint8_t* data, size_t n, size_t header, uint32_t bat
 static void clear() {sections.clear(); textures.clear(); working = {}; queued.clear(); sectionsChanged = texturesChanged = changed = true;}
 static Answer accept(uint32_t type, const uint8_t* data, size_t n) {
     switch (type) {
-    case p::kRenClearAll: clear(); return kDone;
+    case p::kRenClearAll: clear(); walls::clear(); return kDone;
+    case p::kRenSolids: {p::RenSolids a; if (!head(data, n, a) || (a.count && n < sizeof(a) + 512)) return kBad; walls::section(a, data + sizeof(a)); return kDone;}
     case p::kRenAtlas: {p::RenAtlas a; if (!head(data, n, a) || !a.width || !a.height || a.width > 8192 || a.height > 8192 || sizeof(a) + size_t(a.width) * a.height * 4 != n) return kBad; return pixels(data + sizeof(a), a.width, a.height, working.atlas, nearest, false, 0, 0);}
     case p::kRenAtlasRegion: {
         p::RenAtlasRegion r; if (!head(data, n, r) || !working.atlas || !r.width || !r.height || uint64_t(r.x) + r.width > working.atlas->w || uint64_t(r.y) + r.height > working.atlas->h || sizeof(r) + size_t(r.width) * r.height * 4 != n) return kBad;
@@ -181,7 +182,7 @@ static Answer accept(uint32_t type, const uint8_t* data, size_t n) {
         for (auto& one : still->list) if (one.count % 3 || uint64_t(one.first) + one.count > a.vertexCount) return kBad;
         working.standing = still; changed = true; return kDone;
     }
-    default: return type <= p::kRenDug ? kDone : kBad;   // lights, solid blocks, dug cells: not drawn
+    default: return type <= p::kRenDug ? kDone : kBad;   // lights, dug cells: not drawn
     }
 }
 static void publish() {

@@ -98,7 +98,10 @@ static uint32_t ownGroup(const physics::List& list) {
     for (const auto& b : list.bodies) if (!(b.filter >> 31) && (b.filter & 31) == 3) return physics::groupOf(b.filter);
     return 0;
 }
-static bool wanted(const physics::Body& b, uint32_t own) {return physics::solidFor(b.filter) && !(own && physics::groupOf(b.filter) == own);}
+}
+namespace walls {static bool mine(uint64_t body);}   // the bridge's own bodies for Minecraft's blocks
+namespace ground {
+static bool wanted(const physics::Body& b, uint32_t own) {return physics::solidFor(b.filter) && !walls::mine(b.user) && !(own && physics::groupOf(b.filter) == own);}
 static bool rigid(const float* xf) {for (int j = 0; j < 3; j++) {if (!shapes::finite(xf + j * 4, 3) || std::abs(nativeGeometry::dot(xf + j * 4, xf + j * 4) - 1) > .01f) return false;} return shapes::finite(xf + 12, 3);}
 
 static void capture(const physics::Body& b, Root& r, uint64_t now) {

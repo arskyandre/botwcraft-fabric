@@ -13,10 +13,20 @@ constexpr float kRefill = 300;           // units a second, when the game itself
 static std::atomic<uint32_t> owed{0}, refused{0}; static std::atomic<uint64_t> diedAt{0}, climbedAt{0}, roseAt{0}, dashedAt{0}; static std::atomic<uint32_t> cause{0};
 static bool guarding() {return control::wanted && control::minecraftThere && control::link && game::latest().there;}
 
+// The blow Link is being given. How hard the game takes it is its rank: 22 and more throw him off his feet, where he lies
+// for a second or two while Steve stands. So it is kept at a stagger, and Steve is pushed the harder by Minecraft.
+constexpr int kStagger = 17, kThrows = 22; static std::atomic<bool> steady{true};   // steady: lab, "steady 0" for comparison
+struct Hit {char by[40]{}, with[40]{}; int rank = 0, type = 0;}; static std::mutex hitLock; static Hit hit;
+static void taken() {
+    actors::Manager m; const uint64_t at = actors::linkManagerAt(); if (!actors::linkManager(m)) return; Hit h; h.rank = m.rank; h.type = m.type;
+    auto name = [&](uint64_t o, char (&to)[40]) {if (!get(at + o, to)) to[0] = 0; to[39] = 0; for (char c : to) {if (!c) break; if (c < 32 || c > 126) {to[0] = 0; break;}}}; name(actors::kStriker, h.by); name(actors::kStrikerWeapon, h.with);
+    if (steady && m.rank > kStagger) reinterpret_cast<actors::Manager*>(at)->rank = kStagger;
+    std::lock_guard g(hitLock); hit = h;
+}
 static int32_t (*lifeBefore)(int32_t, int32_t) = nullptr;
 static int32_t lifeOurs(int32_t was, int32_t next) {
     const int32_t kept = lifeBefore(was, next); if (kept >= was || was <= 0 || was > 4096 || !guarding()) return kept;
-    owed += uint32_t(was - kept); refused++; note("{\"event\":\"hurt\",\"was\":%d,\"next\":%d}", was, kept); return was;
+    taken(); owed += uint32_t(was - kept); refused++; note("{\"event\":\"hurt\",\"was\":%d,\"next\":%d}", was, kept); return was;
 }
 static uint32_t (*staminaBefore)(uint32_t, uint32_t) = nullptr;
 static uint32_t staminaOurs(uint32_t wasBits, uint32_t nextBits) {
@@ -52,7 +62,7 @@ static void falls(uint64_t now) {
 // What Link has eaten works on Steve too, where Minecraft has a match (BotwFood.mirror). The game keeps each effect that
 // works now on Link: a level, and the time left in its updates (30 a second). A time that rose is a thing just eaten, or
 // an effect a load brought back. It waits while a menu is open: Steve gets it when he leads again.
-struct Food {int id, place;}; constexpr Food kFoods[]{{13, 0}, {10, 5}, {11, 6}, {16, 9}};   // the game's effect id (speed, attack, defence, fireproof), its place in the lists
+struct Food {int id, place;}; constexpr Food kFoods[]{{13, 0}, {10, 5}, {11, 6}, {4, 7}, {5, 8}, {16, 9}, {6, 11}, {12, 13}};   // the game's effect id (speed, attack, defence, heat, cold, fireproof, shock, quiet), its place in the lists; those Minecraft has no match for still end the one before
 constexpr uint64_t kFoodLevels = 0x1FF0, kFoodTimes = 0x1EDC; constexpr uint64_t kActorMost = 0x1868; constexpr uint32_t kSaveYellow = 0xd37560;   // his most life with the yellow hearts; their number for the save
 static void food(uint64_t actor) {
     static uint64_t of = 0; static float left[std::size(kFoods)]{}; if (of != actor) {of = actor; for (auto& l : left) l = 0;}
@@ -82,8 +92,12 @@ static void frame() {
     auto keep = [&](int32_t value) {*reinterpret_cast<int32_t*>(actor + control::kActorLife) = value; known = value;};
     if (const uint64_t died = diedAt.exchange(0); died && now - died < 2000) {note("{\"event\":\"died\",\"cause\":%u,\"life\":%d}", cause.load(), life); keep(0); return;}   // Steve's death is Link's: the game plays its own
     if (const uint32_t q = owed.exchange(0)) {
-        uint32_t by = 0; char name[40] = ""; actors::nearest(by, name); hold = now + 700; const auto kind = by ? p::kHurtMelee : p::kHurtOther;
-        control::give({p::kInHurt, uint16_t(kind), int(q) * 250, int(by), 0}); note("{\"event\":\"hurt_sent\",\"quarters\":%u,\"by\":%u,\"name\":\"%s\"}", q, by, name);
+        Hit h; {std::lock_guard g(hitLock); h = hit; hit = {};} uint32_t by = 0; float away = 0; hold = now + 700;
+        if (h.by[0]) actors::named(h.by, by, away); else {char name[40]; actors::nearest(by, name);}
+        const auto thing = [&](const char* s) {return !strncmp(h.with, s, strlen(s));};
+        const auto kind = !by ? p::kHurtOther : strstr(h.with, "Arrow") || strstr(h.with, "Bow") ? p::kHurtProjectile : away > 12 || ((thing("Obj_") || thing("Item_") || thing("Enemy_")) && strcmp(h.with, h.by)) ? p::kHurtThrown : p::kHurtMelee;
+        control::give({p::kInHurt, uint16_t(kind), int(q) * 250, int(by), h.rank >= kThrows ? int(p::kHurtPowerAttack) : 0});
+        note("{\"event\":\"hurt_sent\",\"quarters\":%u,\"by\":%u,\"name\":\"%s\",\"with\":\"%s\",\"rank\":%d,\"type\":%d,\"kind\":%d,\"far\":%.1f}", q, by, h.by, h.with, h.rank, h.type, int(kind), away);
     }
     if (std::abs(mc.maxHealth - most * .5f) > .01f) {if (now - askedMost >= 1000) {askedMost = now; control::give({p::kInMaxHealth, 0, most * 50, 0, 0});} return;}
     if (anew) {if (now - anewAt >= 300) {

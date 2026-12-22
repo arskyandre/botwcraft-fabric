@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <shared_mutex>
 #include <utility>
 #include <tuple>
@@ -95,6 +96,7 @@ static uint8_t* ipcBase = nullptr;   // the memory shared with Minecraft
 #include "tick_clock.h"
 #include "control.h"
 #include "calls.h"
+#include "walls.h"
 #include "hud.h"
 #include "prompt.h"
 #include "things.h"
@@ -164,7 +166,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
-    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + arrows::hook() + frame::hook() + hearts::hook(game) + prompt::hook() + hud::hook(game, site(tables, "screen_mgr"));
+    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + arrows::hook() + walls::hook() + frame::hook() + hearts::hook(game) + prompt::hook() + hud::hook(game, site(tables, "screen_mgr"));
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;

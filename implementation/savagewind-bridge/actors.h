@@ -87,6 +87,10 @@ static bool isThing(uint32_t id) {std::lock_guard g(lock); for (const auto& t : 
 static bool nearest(uint32_t& id, char* name) {
     std::lock_guard g(lock); for (const auto& t : tracked) if (t.kind == kEnemy && t.life > 0 && t.distance < 3.5f) {id = t.id; snprintf(name, 40, "%s", t.name); return true;} return false;
 }
+// The nearest one of that name, and how far it is.
+static bool named(const char* name, uint32_t& id, float& away) {
+    std::lock_guard g(lock); for (const auto& t : tracked) if (t.kind != kThing && !strcmp(t.name, name)) {id = t.id; away = t.distance; return true;} return false;
+}
 
 // ---- Steve's blows -------------------------------------------------------------------------------------------------------
 // An actor's damage manager (uking::dmg::DamageManagerBase) adds up what hits it in a frame, and the actor takes the sum
@@ -119,12 +123,17 @@ static void struck(const p::McEvent& e) {
 // lab/input.txt "blow <id> <life> <type> <impact> <rank> <power> <bits, hex>": a blow with these numbers, for tests; -1: as usual.
 static void asked(std::istream& in) {
     Blow b{}; std::string bits; in >> b.id >> b.amount >> b.type >> b.impact >> b.rank >> b.power >> bits; if (!bits.empty()) b.bits = uint32_t(strtoul(bits.c_str(), nullptr, 16)); b.since = GetTickCount64();
-    std::lock_guard g(lock); for (const auto& t : tracked) if (t.id == b.id) {
+    std::lock_guard g(lock); if (!b.id) {blows.push_back(b); return;}   // 0: on Link
+    for (const auto& t : tracked) if (t.id == b.id) {
         b.placed = true; b.place[1] = t.height * .6f; float d[3]{}, l = 0; float link[3]; if (float m[12]; get(control::link + control::kActorMatrix, m)) {for (int k = 0; k < 3; k++) link[k] = m[3 + 4 * k]; for (int k = 0; k < 3; k += 2) {d[k] = t.at[k] - link[k]; l += d[k] * d[k];}}
         if (l > 0) for (int k = 0; k < 3; k += 2) b.push[k] = d[k] / std::sqrt(l);
         blows.push_back(b); return;
     }
 }
+// Link's own, which also names who struck him and with what.
+constexpr uint64_t kLinkManager = 0x840, kStriker = 0x244, kStrikerWeapon = 0x29c;
+static uint64_t linkManagerAt() {uint64_t m = 0; return control::link && get(control::link + kLinkManager, m) ? m : 0;}
+static bool linkManager(Manager& m) {const uint64_t at = linkManagerAt(); return at && get(at, m) && m.actor == control::link;}
 static uint64_t managerOf(const Tracked& t) {
     static std::unordered_map<uint64_t, uint32_t> known; uint64_t m = 0; Manager x; auto fits = [&](uint32_t at) {return get(t.actor + at, m) && m && !(m & 7) && get(m, x) && x.actor == t.actor && x.table >> 32 == 0x70 && x.table2 >> 32 == 0x70 && x.reaction < 4096;};
     if (auto it = known.find(t.table); it != known.end() && fits(it->second)) return m;
@@ -145,7 +154,10 @@ static void turn(const double* link, bool there) {
 }
 // Once a frame, on the game's thread: blows go into the managers of who they are for.
 static void frame() {
-    std::vector<std::pair<Blow, Tracked>> now; {std::lock_guard g(lock); for (auto& b : blows) for (auto& t : tracked) if (t.id == b.id) now.push_back({b, t}); blows.clear();}
+    std::vector<std::pair<Blow, Tracked>> now; {std::lock_guard g(lock); for (auto& b : blows) if (Manager m; !b.id && linkManager(m)) {
+        auto to = reinterpret_cast<Manager*>(linkManagerAt()); to->damage += b.amount; to->impact += std::max(b.impact, 0); to->type = std::max(b.type, 0); to->rank = b.rank; to->f40 = 1; to->kind = 2;
+        for (auto& t : tracked) if (t.kind == kEnemy) {memcpy(reinterpret_cast<char*>(to) + kStriker, t.name, 40); break;}   // by the nearest
+    } for (auto& b : blows) for (auto& t : tracked) if (t.id == b.id) now.push_back({b, t}); blows.clear();}
     for (auto& [b, t] : now) {
         Head h; if (!get(t.actor, h) || h.id != t.id || h.table != t.table) continue; const uint64_t at = managerOf(t); if (!at) {note("{\"event\":\"no_manager\",\"name\":\"%s\"}", t.name); continue;}
         auto m = reinterpret_cast<Manager*>(at); m->damage += b.amount; m->impact += b.impact >= 0 ? b.impact : b.strong ? b.amount * 3 / 2 : b.amount;
