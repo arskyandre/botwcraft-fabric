@@ -169,6 +169,18 @@ static void frame(const game::Sample& s) {
 // ---- Link's body, before the step of the world of solid things -----------------------------------------------------------
 constexpr uint64_t kMotion = 0x150, kLinear = kMotion + 0xE0, kPlace = physics::kTransform + 0x30, kSwept = kMotion + 0x60;
 static std::atomic<uint64_t> linkBody{0};
+// Where the game finds no ground right under Link (steps, edges, blocks) it goes on adding gravity to his speed, up to 60
+// metres a second, though his body is held where Steve stands: the wind of a great fall is heard, and the next ground he
+// touches hurts him like one. So he never falls faster than Steve does. A landing keeps its speed for a moment.
+constexpr uint64_t kMover = 0x578, kMoverBody = 0x80, kMoverBodyClass = 0x7001d37b00, kFallSpeed = 0x234; constexpr float kSpare = 1;   // metres a second
+static void noFalseFall(const p::McState& steve) {
+    static float lowest = 0; static uint64_t lowestAt = 0; const uint64_t time = GetTickCount64();
+    const float real = steve.tickMs > 1 ? std::min(0.f, float((steve.curY - steve.prevY) * kScale * 1000 / steve.tickMs)) : 0;
+    if (real <= lowest || time - lowestAt > 300) {lowest = real; lowestAt = time;}
+    uint64_t mover = 0, body = 0, type = 0; float fall = 0;
+    if ((linkState & kNotDriven) || !link || !get(link + kMover, mover) || !mover || !get(mover + kMoverBody, body) || !body || !get(body, type) || type != kMoverBodyClass || !get(body + kFallSpeed, fall)) return;
+    if (fall < lowest - kSpare) *reinterpret_cast<float*>(body + kFallSpeed) = lowest;
+}
 static void step(uint64_t) {
     static float before[3]{}, speed[3]{}; static bool drove = false; static uint64_t of = 0;
     auto list = physics::solids(); if (!list) return;
@@ -185,6 +197,7 @@ static void step(uint64_t) {
         drove = false; return;
     }
     drove = false; if (mode != kLead || !a.valid) return;
+    noFalseFall(a.state);
     float to[3], d[3]; for (int k = 0; k < 3; k++) {to[k] = float(a.feet[k]); d[k] = to[k] - at[k];}
     const float away = std::hypot(d[0], d[1], d[2]); told.error = away; told.worst = std::max(told.worst.load(), away);
     if (!std::isfinite(away)) return;
