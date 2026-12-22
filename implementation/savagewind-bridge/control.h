@@ -217,9 +217,12 @@ static float* fovFactor = nullptr; static float fovOwn = 1; static bool fovTaken
 static float written[3]{}; static bool wrote = false;   // the eye last given to the game
 // Every camera of the game's comes by here: also those of the sun and the sky (at the world's origin, for their direction
 // alone) and of the maps from above (1001 units up). Moved with the rest, the sun's drew its shadow maps along Steve's
-// look. The view is the upright one near Link, or the one that still holds Steve's eyes.
+// look. The view is the game's present camera, wherever it is: after a load or a far jump it is still at the old place.
+// Of the others, the upright ones near Link count, and one that still holds Steve's eyes.
+constexpr uint64_t kCameras = 0x7001d67a70, kPresentCamera = 0x108, kPauses = 0x7001e1611c; constexpr uint32_t kLandPause = 0x200;   // the bit: the game waits for land that is not loaded
 static bool isView(uint64_t camera) {
     const auto a = now(); auto v = reinterpret_cast<const float*>(camera + 0x38);
+    uint64_t holder = 0, cameras = 0, present = 0; if (get(kCameras, holder) && get(holder, cameras) && get(cameras + kPresentCamera, present) && present == camera) return true;
     if (!(std::abs(v[0]) + std::abs(v[1]) + std::abs(v[2]) > 1)) return false;
     if (a.valid && !(std::hypot(v[0] - a.feet[0], v[1] - a.feet[1], v[2] - a.feet[2]) < 100)) return false;
     return v[7] > .5f || (wrote && std::hypot(v[0] - written[0], v[1] - written[1], v[2] - written[2]) < .01f);
@@ -235,6 +238,15 @@ static void lookat(uint64_t camera) {
         if (lead && !fovTaken) {fovOwn = *fovFactor; fovTaken = true;}
         if (lead && a.state.fovDeg > 5 && a.state.fovDeg < 160) *fovFactor = a.state.fovDeg / 50;   // a factor of the angle; the game's own is 50 degrees from top to bottom
         else if (!lead && fovTaken) {*fovFactor = fovOwn; fovTaken = false;}
+    }
+    // The land is loaded around the camera, and the game stands still until there is land around Link: the camera must not
+    // wait at the old place, or both wait for good (seen after a Continue far away, and after far jumps).
+    uint32_t pauses = 0; float link[3]{}; const bool waits = !lead && get(kPauses, pauses) && (pauses & kLandPause) && control::link && get(control::link + 0x3A4, link[0]) && get(control::link + 0x3B4, link[1]) && get(control::link + 0x3C4, link[2]);
+    if (waits) {
+        const float by[3]{link[0] - v[0], link[1] + 1.6f - v[1], link[2] - v[2]}; if (std::hypot(by[0], by[1], by[2]) < 30) return;
+        for (int k = 0; k < 3; k++) {v[k] += by[k]; v[3 + k] += by[k]; written[k] = v[k];}
+        wrote = true; static uint64_t toldAt = 0; if (GetTickCount64() - toldAt > 1000) {toldAt = GetTickCount64(); note("{\"event\":\"camera_fetched\",\"by\":%.0f}", std::hypot(by[0], by[1], by[2]));}
+        return;
     }
     if (!lead) return;
     float y = yaw / 57.29578f, x = pitch / 57.29578f; float forward[3]{-std::sin(y) * std::cos(x), -std::sin(x), std::cos(y) * std::cos(x)};
