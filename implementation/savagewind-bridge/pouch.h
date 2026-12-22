@@ -13,10 +13,10 @@ constexpr uint64_t kLinkFlags = 0xC98, kLinkFlagsLock = 0xC58, kLinkEmpty = 0x11
 constexpr int kMost = 420;
 struct Node {Node *previous, *next;};
 struct Item {   // PouchItem, 0x298 bytes
-    uint64_t table; Node node; int32_t type, use, value; uint8_t equipped, carried, pad[2]; uint64_t nameTable; const char* nameAt; int32_t nameRoom; char name[64]; int32_t cook[5];
+    uint64_t table; Node node; int32_t type, use, value; uint8_t equipped, carried, pad[2]; uint64_t nameTable; const char* nameAt; int32_t nameRoom; char name[64]; int32_t gap; int32_t cook[5];   // a dish: hearts (quarters), seconds, price, effect and level (both floats)
     static Item* of(Node* n) {return reinterpret_cast<Item*>(reinterpret_cast<uint8_t*>(n) - offsetof(Item, node));}
 };
-static_assert(offsetof(Item, value) == 0x20 && offsetof(Item, nameTable) == 0x28 && offsetof(Item, name) == 0x3c && offsetof(Item, cook) == 0x7c);
+static_assert(offsetof(Item, value) == 0x20 && offsetof(Item, nameTable) == 0x28 && offsetof(Item, name) == 0x3c && offsetof(Item, cook) == 0x80);
 
 static uint64_t manager() {return calls::data<uint64_t>(kManager);}
 struct Held {uint64_t lock; explicit Held(uint64_t l) : lock(l) {calls::call(kEnter, {lock});} ~Held() {calls::call(kLeave, {lock});}};

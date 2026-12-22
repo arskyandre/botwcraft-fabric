@@ -53,7 +53,7 @@ static void falls(uint64_t now) {
 // works now on Link: a level, and the time left in its updates (30 a second). A time that rose is a thing just eaten, or
 // an effect a load brought back. It waits while a menu is open: Steve gets it when he leads again.
 struct Food {int id, place;}; constexpr Food kFoods[]{{13, 0}, {10, 5}, {11, 6}, {16, 9}};   // the game's effect id (speed, attack, defence, fireproof), its place in the lists
-constexpr uint64_t kFoodLevels = 0x1FF0, kFoodTimes = 0x1EDC;
+constexpr uint64_t kFoodLevels = 0x1FF0, kFoodTimes = 0x1EDC; constexpr uint64_t kActorMost = 0x1868; constexpr uint32_t kSaveYellow = 0xd37560;   // his most life with the yellow hearts; their number for the save
 static void food(uint64_t actor) {
     static uint64_t of = 0; static float left[std::size(kFoods)]{}; if (of != actor) {of = actor; for (auto& l : left) l = 0;}
     for (size_t k = 0; k < std::size(kFoods); k++) {
@@ -94,6 +94,12 @@ static void frame() {
     if (yellowNew) {control::give({p::kInEffect, 2, yellowNew, 0, 0}); note("{\"event\":\"yellow_sent\",\"quarters\":%d}", yellowNew); yellowNew = 0;}
     if (now < hold || !(mc.health > 0)) return;
     int32_t want = std::clamp(int32_t(std::ceil(mc.health * 2 - 1e-3f)), 1, most); if (want == most && mc.absorption > 0) want += std::min(int32_t(mc.absorption * 2 + .5f), 120);   // yellow hearts are life over the most
+    // The room for yellow hearts, in whole hearts, is what Steve has: without it the game cuts them off, and with too much its menu shows empty ones.
+    const int32_t room = (std::min(int32_t(mc.absorption * 2 + .5f), 120) + 3) / 4 * 4; int32_t had = 0;
+    if (get(actor + kFoodLevels + 4 * 3, had) && had != room) {
+        *reinterpret_cast<int32_t*>(actor + kFoodLevels + 4 * 3) = room; *reinterpret_cast<int32_t*>(actor + kActorMost) = most + room;
+        calls::later([room] {calls::call(kSaveYellow, {uint64_t(room), 0});}); note("{\"event\":\"yellow_room\",\"from\":%d,\"to\":%d}", had, room);
+    }
     if (want != life) keep(want);
 }
 static int hook(HMODULE gameLibrary) {

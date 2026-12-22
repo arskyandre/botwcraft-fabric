@@ -31,6 +31,7 @@ def begin(changes=None):
 
 def end(game):
     subprocess.run([sys.executable, '-B', str(CLIENT), 'stop'], capture_output=True, text=True)
+    if game.poll() is not None: print('the game had ended already (its window closed, if this is 0):', game.returncode); return
     try: s.ask('exit'); print('game ended', game.wait(20))
     except (OSError, ValueError, subprocess.TimeoutExpired): game.kill(); print('game did not answer (it crashed or hangs): closed', game.wait(20))   # this run's own game only
 
