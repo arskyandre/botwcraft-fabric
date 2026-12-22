@@ -18,6 +18,7 @@ faults that anyone would see.
 |---|---|
 | `BOTWCRAFT_DATA` | The folder to work in, instead of `lab` (the launcher sets it to `play`). |
 | `BOTWCRAFT_HANDS_OFF=1` | A run beside your own work: no sound, and the mouse, the keyboard and the window in front stay yours. |
+| `SAVAGEWIND_HOST_INPUT=99999999:key:F13:1` | Savage Wind takes keys as if its window had the focus, without having it. Set it in every hands-off test of the game's keys: without the focus Savage Wind treats them in another way, and such a test shows nothing. |
 | `BOTWCRAFT_HEADLESS=1` | The same with no window at all. |
 | `BOTWCRAFT_DISPLAY="2 NAME"` | The display for this run, as `savagewind.ini` names it. |
 

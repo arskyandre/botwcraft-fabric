@@ -168,7 +168,7 @@ extern "C" __declspec(dllexport) const sw::Tables* swgame_tables() {
         if (w.before && replaceImport(game, w.name, stub(&w))) placed++;
         else note("{\"event\":\"missing\",\"name\":\"%s\"}", w.name);
     }
-    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + arrows::hook() + walls::hook() + water::hook() + frame::hook() + hearts::hook(game) + prompt::hook() + hud::hook(game, site(tables, "screen_mgr")) + sounds::hook();
+    placed += control::hook(game) + calls::hook(game) + pouch::hook() + runes::hook(game) + saves::hook() + swing::hook() + arrows::hook() + walls::hook() + water::hook() + frame::hook() + hearts::hook(game) + prompt::hook(game) + hud::hook(game, site(tables, "screen_mgr")) + sounds::hook();
     CloseHandle(CreateThread(nullptr, 0, link::worker, nullptr, 0, nullptr));
     note("{\"event\":\"loaded\",\"game\":\"%s\",\"library\":\"%s\",\"hooks\":%d}", tables->version, tables->id, placed);
     return tables;
