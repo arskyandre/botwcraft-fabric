@@ -12,7 +12,7 @@ struct Push {float matrix[16], anchor[4], params[4], extra[8];}; static_assert(s
 // How Minecraft's things look in the game's light: approved by eye with the Cemu bridge (report 45).
 constexpr float kMaterialClass = 4, kNormalAlpha = 47, kSkyFloor = .25f, kBlockLight = 3, kAmbient = .15f, kAlbedo = .45f;
 
-static VkPipelineLayout layout = VK_NULL_HANDLE; static VkPipeline solid = VK_NULL_HANDLE, caster = VK_NULL_HANDLE, blend = VK_NULL_HANDLE, blendCull = VK_NULL_HANDLE, hud = VK_NULL_HANDLE; static VkFormat hudFormat = VK_FORMAT_UNDEFINED;
+static VkPipelineLayout layout = VK_NULL_HANDLE; static VkPipeline solid = VK_NULL_HANDLE, solidTwo = VK_NULL_HANDLE, caster = VK_NULL_HANDLE, blend = VK_NULL_HANDLE, blendCull = VK_NULL_HANDLE, hud = VK_NULL_HANDLE; static VkFormat hudFormat = VK_FORMAT_UNDEFINED;
 static VkShaderModule module(const uint32_t* code, size_t bytes) {VkShaderModuleCreateInfo i{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, bytes, code}; VkShaderModule m = VK_NULL_HANDLE; check(vkCreateShaderModule(device(), &i, nullptr, &m), "shader"); return m;}
 enum Mix {kNoMix, kAlpha, kPremultiplied};
 static VkPipeline pipeline(VkShaderModule vert, VkShaderModule frag, std::initializer_list<VkFormat> colours, VkFormat depthFormat, Mix mix, bool cull, bool bias, bool mesh, const VkSpecializationInfo* constants = nullptr) {
@@ -42,7 +42,9 @@ static bool ready() {
     VkDescriptorSetLayout two[2]{scene::setLayout, scene::setLayout}; VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push)}; VkPipelineLayoutCreateInfo l{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 2, two, 1, &push};
     if (!check(vkCreatePipelineLayout(device(), &l, nullptr, &layout), "pipeline layout")) return false;
     const auto vert = module(spv::mesh_vert, sizeof(spv::mesh_vert)); constexpr auto kHdr = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
-    solid = pipeline(vert, module(spv::gbuffer_frag, sizeof(spv::gbuffer_frag)), {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, kHdr}, VK_FORMAT_D32_SFLOAT, kNoMix, false, false, true);
+    // The first target, the material, has four channels until Magnesis is first out, and two from then on. Two are written.
+    const auto deep = module(spv::gbuffer_frag, sizeof(spv::gbuffer_frag)); auto opaque = [&](VkFormat material) {return pipeline(vert, deep, {material, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM, kHdr}, VK_FORMAT_D32_SFLOAT, kNoMix, false, false, true);};
+    solid = opaque(VK_FORMAT_R8G8B8A8_UNORM); solidTwo = opaque(VK_FORMAT_R8G8_UNORM);
     caster = pipeline(vert, module(spv::shadow_frag, sizeof(spv::shadow_frag)), {}, VK_FORMAT_D16_UNORM, kNoMix, false, true, true);
     const auto lit = module(spv::hdr_frag, sizeof(spv::hdr_frag)); blendCull = pipeline(vert, lit, {kHdr}, VK_FORMAT_D32_SFLOAT, kAlpha, true, false, true); blend = pipeline(vert, lit, {kHdr}, VK_FORMAT_D32_SFLOAT, kAlpha, false, false, true);
     overlayVert = module(spv::overlay_vert, sizeof(spv::overlay_vert)); overlayFrag = module(spv::overlay_frag, sizeof(spv::overlay_frag));
@@ -54,7 +56,8 @@ struct Row {VkPipeline pipeline; VkDescriptorSet set; VkBuffer buffer; VkDeviceS
 struct Job {
     VkCommandBuffer cb; scene::World world; std::vector<scene::Upload> uploads;   // held until the card is done
     std::vector<VkRenderingAttachmentInfo> colours; VkRenderingAttachmentInfo depth{}; bool hasDepth = false, own = true;   // own: a pass of its own; else inside the one that is open
-    VkExtent2D size{}; bool flip = true; Push push{}; VkDescriptorSet shade = VK_NULL_HANDLE; std::vector<Row> rows; bool window = false;
+    VkExtent2D size{}; bool flip = true; Push push{}; VkDescriptorSet shade = VK_NULL_HANDLE; std::vector<Row> rows; bool window = false, two = false;   // two: the material target has two channels
+   
 };
 static void barrier(VkCommandBuffer cb) {
     VkMemoryBarrier all{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
@@ -108,7 +111,7 @@ static std::shared_ptr<const scene::Batches> posed; static float posedFeet[3]{};
 enum Which {kSolid, kCaster, kBlended};
 static uint32_t gather(Job& j, const View& view, Which which) {
     const auto& w = j.world; if (!w.atlas || !w.textures) return 0;
-    const Planes planes(j.push.matrix); constexpr float g = float(kScale), radius = 8 * 1.7320508f * g; const VkPipeline main = which == kSolid ? solid : which == kCaster ? caster : blend; uint32_t total = 0;
+    const Planes planes(j.push.matrix); constexpr float g = float(kScale), radius = 8 * 1.7320508f * g; const VkPipeline main = which == kSolid ? j.two ? solidTwo : solid : which == kCaster ? caster : blend; uint32_t total = 0;
     auto add = [&](VkPipeline pipe, VkDescriptorSet set, const scene::Mem& mem, uint32_t first, uint32_t count, const float* at) {if (count) {j.rows.push_back({pipe, set, mem->of->buffer, mem->at, first, count, {at[0], at[1], at[2], g}}); total += count;}};
     auto place = [&](const double* o, float* at) {for (int k = 0; k < 3; k++) at[k] = toGame(o[k], k);};
     if (w.sections) {
@@ -149,8 +152,8 @@ static std::unique_ptr<Job> job(VkCommandBuffer cb, VkExtent2D size, const float
     auto j = std::make_unique<Job>(); j->cb = cb; j->world = frame; j->size = size; std::copy_n(matrix, 16, j->push.matrix);
     j->push.params[0] = float(size.width); j->push.params[1] = float(size.height); j->push.params[2] = std::max(1.f, size.height / 1080.f * 1.25f); return j;
 }
-static void solids(VkCommandBuffer cb, VkExtent2D size, const View& view, const VkRenderingAttachmentInfo (&targets)[4], const VkRenderingAttachmentInfo& depth) {
-    if (!ready()) return; auto j = job(cb, size, view.matrix); j->push.params[2] = kAlbedo; j->push.params[3] = kBlockLight;
+static void solids(VkCommandBuffer cb, VkExtent2D size, const View& view, const VkRenderingAttachmentInfo (&targets)[4], const VkRenderingAttachmentInfo& depth, bool two) {
+    if (!ready()) return; auto j = job(cb, size, view.matrix); j->two = two; j->push.params[2] = kAlbedo; j->push.params[3] = kBlockLight;
     for (int k = 0; k < 3; k++) {j->push.extra[k] = view.right[k]; j->push.extra[4 + k] = view.up[k];} j->push.extra[3] = kMaterialClass; j->push.extra[7] = kNormalAlpha + 256 * std::round(kSkyFloor * 255);
     for (auto& t : targets) j->colours.push_back(kept(t)); j->depth = kept(depth); j->hasDepth = true;
     told.solid = gather(*j, view, kSolid); told.frames++; if (!j->rows.empty()) send(std::move(j));

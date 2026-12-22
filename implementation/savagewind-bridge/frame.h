@@ -158,20 +158,25 @@ static VkDescriptorSet shadeSet(const Target& t) {
     number = t.v.number; return set = scene::describe(scene::smooth, t.a.imageView, t.a.imageLayout);
 }
 static void place(VkCommandBuffer cb, const Pass& next) {
-    if (now.frame != presents) {now = {}; now.frame = presents; draw::open(cb);}
+    static std::string unplaced;   // the targets of a frame's passes that were not taken
+    if (now.frame != presents) {
+        // A whole frame in which the blocks had no place: they were not drawn (the game changed its targets once: Magnesis).
+        static uint64_t said = 0; if (!now.geometry && !now.solid && !unplaced.empty() && GetTickCount64() - said > 5000) {said = GetTickCount64(); note("{\"event\":\"no_place\",\"formats\":[%s]}", unplaced.c_str());}
+        unplaced.clear(); now = {}; now.frame = presents; draw::open(cb);}
     if (!game::latest().there || !draw::ready()) return;
-    if (before.kind == kGeometry && !now.solid) {   // its targets: two plain RGBA (material, normal), one sRGB, the HDR light
+    if (before.kind == kGeometry && !now.solid) {   // its targets: the material (RGBA, or two channels), the normal (RGBA), one sRGB, the HDR light
         Target t[5]; int plain = 0, found = 0;
         for (auto& [a, depth] : before.targets) {
-            const auto v = view(a.imageView); int to = depth ? 4 : v.format == VK_FORMAT_R8G8B8A8_SRGB ? 1 : v.format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ? 3 : v.format != VK_FORMAT_R8G8B8A8_UNORM ? -1 : !plain ? 0 : v.of.image == t[0].v.of.image ? -1 : 2;
+            const auto v = view(a.imageView); int to = depth ? 4 : v.format == VK_FORMAT_R8G8B8A8_SRGB ? 1 : v.format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ? 3 : v.format == VK_FORMAT_R8G8_UNORM ? 0 : v.format != VK_FORMAT_R8G8B8A8_UNORM ? -1 : !plain ? 0 : v.of.image == t[0].v.of.image ? -1 : 2;
             if (to < 0 || t[to].a.imageView) continue;   // some are there twice
             t[to] = {a, v}; found++; plain += to == 0;
         }
         if (found == 5) {now.material = t[0]; now.albedo = t[1]; now.normal = t[2]; now.light = t[3]; now.depth = t[4]; now.size = {before.w, before.h}; now.geometry = true;}
+        else {unplaced.clear(); for (auto& [a, depth] : before.targets) unplaced += (unplaced.empty() ? "" : ",") + std::to_string(int(view(a.imageView).format));}
     }
     if (next.kind == kLinearDepth && now.geometry && !now.solid) {
         now.solid = true; if (!camera(now.view)) {missed.noCamera++; now.geometry = false; return;}
-        const VkRenderingAttachmentInfo four[4]{now.material.a, now.albedo.a, now.normal.a, now.light.a}; draw::solids(cb, now.size, now.view, four, now.depth.a);
+        const VkRenderingAttachmentInfo four[4]{now.material.a, now.albedo.a, now.normal.a, now.light.a}; draw::solids(cb, now.size, now.view, four, now.depth.a, now.material.v.format == VK_FORMAT_R8G8_UNORM);
     }
     if (!now.solid || !now.geometry) return;
     if (before.kind == kShadow && before.layer < 3 && !(now.cast >> before.layer & 1) && (next.kind != kShadow || next.layer != before.layer)) {
