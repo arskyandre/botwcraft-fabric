@@ -45,6 +45,7 @@ public final class BotwItemSync {
 	private static int lastHash;
 	private static int lastSize;
 	private static long stableSince;
+	private static long waitsSince;
 	private static Map<String, Integer> lastBotw = Map.of();
 	/** How long the game's list was when it last refused something: another length may have room. */
 	private static int refusedSize;
@@ -118,8 +119,17 @@ public final class BotwItemSync {
 		boolean otherScreen = player.containerMenu != player.inventoryMenu;
 		Map<String, Integer> mc = mcCounts(player);
 		if (!based) {
+			// what was asked before the load is answered here too, or this would wait for it forever
+			pending.values().removeIf(asked -> pouch.done() - asked[0] >= 0);
 			if (stable && !otherScreen && pending.isEmpty()) {
 				base(botw, mc);
+				waitsSince = 0;
+			} else if (waitsSince == 0) {
+				waitsSince = now;
+			} else if (now - waitsSince > 5000) {
+				waitsSince = now;
+				BotwCraft.LOG.info("[BotwItems] not counted yet: stable {}, another screen {}, open requests {} (the game answered {})", stable, otherScreen,
+					pending.keySet(), pouch.done());
 			}
 			return;
 		}

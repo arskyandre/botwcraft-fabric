@@ -102,12 +102,17 @@ static void food(uint64_t actor) {
 static void frame() {
     static uint64_t of = 0, anewAt = 0, hold = 0, askedMost = 0; static int32_t known = 0; static uint32_t healing = 0; static int32_t yellowNew = 0; static bool anew = false;
     const uint64_t actor = control::link, now = GetTickCount64(); uint64_t info = 0; float mostFloat = 0; int32_t life = 0; p::McState mc{};
-    falls(now);
+    falls(now); static uint64_t offAt = 0; if (control::mode == control::kOff) offAt = now;   // the last moment of a load, a scene or a menu
     if (!guarding() || !get(game::playerInfo, info) || !get(info + kMostLife, mostFloat) || !(mostFloat >= 4 && mostFloat <= 160) || !get(actor + control::kActorLife, life)) {of = 0; return;}
     const int32_t most = int32_t(mostFloat + .5f); if (life <= 0 || control::mode != control::kLead) dying = 0;
     if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; yellowNew = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
     if (life > known) {if (anew) anewAt = now; else {healing += uint32_t(life - known); if (life > most) yellowNew = std::min(life - most, 120);}}   // over his most life: yellow hearts
     known = life;
+    // Both fall out of the world while Steve only follows (a load or a jump to where nothing is): no ground will ever come to
+    // give him the lead back, and he would die again and again. So this death counts then too, but not right after a load, where
+    // Minecraft's player may still hang in the emptiness he died in.
+    if (cause == p::kDeathVoid && now - offAt <= 3000) diedAt = 0;
+    if (control::mode == control::kFollow && life > 0 && cause == p::kDeathVoid && now - diedAt < 2000) {diedAt = 0; note("{\"event\":\"died\",\"cause\":%u,\"life\":%d,\"blow\":0,\"following\":1}", cause.load(), life); *reinterpret_cast<int32_t*>(actor + control::kActorLife) = 0; known = 0; return;}
     if (control::mode != control::kLead || !control::minecraft(mc) || life <= 0) return;
     stamina(info, mc, now);
     if (!anew) food(actor);
