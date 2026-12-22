@@ -10,8 +10,8 @@ import java.util.Map;
 /**
  * BOTW bridge: the other game's own names of its creatures ("Bokoblin" for Enemy_Bokoblin_Junior), so that
  * Minecraft's death message names the one that killed the player ("BOTWCraft was slain by
- * Bokoblin"). The launcher reads them from the player's copy of the game into a file
- * (actor_names.py) and names it here: -Dbotwcraft.actorNames. Without it a creature keeps the bridge's short name,
+ * Bokoblin"). The client reads them from the player's copy of the game (BotwGameFiles); a file of them may also be
+ * named by -Dbotwcraft.actorNames. Without them a creature keeps the bridge's short name,
  * with spaces for the underscores.
  */
 public final class BotwNames {
@@ -20,7 +20,13 @@ public final class BotwNames {
 
 	/** The prefixes the bridge takes off an actor's name before it sends it (actors.h). */
 	private static final String[] PREFIXES = { "", "Enemy_", "Npc_", "Animal_", "Obj_" };
-	private static final Map<String, String> NAMES = load();
+	private static volatile Map<String, String> names = load();
+
+	public static void put(Map<String, String> read) {
+		if (!read.isEmpty()) {
+			names = read;
+		}
+	}
 
 	private static Map<String, String> load() {
 		Map<String, String> names = new HashMap<>();
@@ -43,7 +49,7 @@ public final class BotwNames {
 	/** The name to show for an actor whose name the bridge sent as {@code shown}. */
 	public static String display(String shown) {
 		for (String prefix : PREFIXES) {
-			String name = NAMES.get(prefix + shown);
+			String name = names.get(prefix + shown);
 			if (name != null) {
 				return name;
 			}
@@ -51,7 +57,7 @@ public final class BotwNames {
 		// The bridge sends at most 23 letters (ActorRecord.name): a longer name is found by its start, the shortest first.
 		if (shown.length() >= 23) {
 			String best = null;
-			for (var entry : NAMES.entrySet()) {
+			for (var entry : names.entrySet()) {
 				for (String prefix : PREFIXES) {
 					if (entry.getKey().startsWith(prefix + shown) && (best == null || entry.getKey().length() < best.length())) {
 						best = entry.getKey();
@@ -59,7 +65,7 @@ public final class BotwNames {
 				}
 			}
 			if (best != null) {
-				return NAMES.get(best);
+				return names.get(best);
 			}
 		}
 		return shown.replace('_', ' ');

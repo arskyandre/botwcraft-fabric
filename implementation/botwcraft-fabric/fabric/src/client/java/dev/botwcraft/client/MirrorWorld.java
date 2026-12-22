@@ -132,6 +132,9 @@ public final class MirrorWorld {
 			}
 			return;
 		}
+		if (!BotwGameFiles.ready(minecraft) || minecraft.gui.overlay() != null) {
+			return; // the game's names, numbers and icons first
+		}
 		TitleScreen title = (TitleScreen) minecraft.gui.screen();
 		attempted = true;
 		// Multiplayer: join a friend's world (their e4mc link, or any server address) instead.

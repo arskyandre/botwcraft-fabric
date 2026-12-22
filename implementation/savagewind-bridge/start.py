@@ -70,7 +70,7 @@ def minecraft(known):
     """True when something was started that brings Minecraft up."""
     command = known.get('minecraft')
     if command:
-        try: subprocess.Popen([os.path.expandvars(c) for c in command], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return True
+        try: subprocess.Popen([os.path.expandvars(c) for c in command], cwd=ROOT, env=dict(os.environ, BOTWCRAFT_SAVAGEWIND='1'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return True
         except OSError as e: say(f'Minecraft could not be started by the command in local.json: {e}'); return False
     for place in (r'%ProgramFiles(x86)%\Minecraft Launcher\MinecraftLauncher.exe', r'%ProgramFiles%\Minecraft Launcher\MinecraftLauncher.exe'):
         path = os.path.expandvars(place)

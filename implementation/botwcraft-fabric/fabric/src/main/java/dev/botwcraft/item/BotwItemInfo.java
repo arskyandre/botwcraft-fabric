@@ -9,8 +9,8 @@ import java.util.Map;
 
 /**
  * BOTW bridge (report 88, steps 7-9): the other game's numbers for its weapons and armour (attack, durability, kind).
- * The launcher reads them from the player's copy of the game (item_info.py) into a file and names it here:
- * -Dbotwcraft.itemInfo. Without it a weapon of the game is a plain thing with no numbers.
+ * The client reads them from the player's copy of the game (BotwGameFiles); a file of them may also be named by
+ * -Dbotwcraft.itemInfo. Without them a weapon of the game is a plain thing with no numbers.
  */
 public final class BotwItemInfo {
 	private BotwItemInfo() {
@@ -60,7 +60,13 @@ public final class BotwItemInfo {
 		}
 	}
 
-	private static final Map<String, Info> INFO = load();
+	private static volatile Map<String, Info> info = load();
+
+	public static void put(Map<String, Info> read) {
+		if (!read.isEmpty()) {
+			info = read;
+		}
+	}
 
 	private static Map<String, Info> load() {
 		Map<String, Info> out = new HashMap<>();
@@ -91,6 +97,6 @@ public final class BotwItemInfo {
 
 	/** The numbers of the game's thing, or null. */
 	public static Info of(String name) {
-		return name == null ? null : INFO.get(name);
+		return name == null ? null : info.get(name);
 	}
 }

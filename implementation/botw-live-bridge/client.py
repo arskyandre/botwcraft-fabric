@@ -87,12 +87,14 @@ def main():
                     target=pack/'assets/minecraft/textures/entity/player'/model/(name+'.png');target.parent.mkdir(parents=True,exist_ok=True)
                     if not target.exists() or target.read_bytes()!=skin.read_bytes():target.write_bytes(skin.read_bytes())
         # The game's item icons for the mod's botw_item, made from the player's copy of the game (item_icons.py).
+        # With Savage Wind (BOTWCRAFT_SAVAGEWIND, its start.py) the mod makes them itself (BotwGameFiles).
+        own=os.environ.get('BOTWCRAFT_SAVAGEWIND')=='1'
         import item_icons
-        icons=item_icons.ensure() is not None
+        icons=not own and item_icons.ensure() is not None
         for n,line in enumerate(lines):
             for key in ('resourcePacks:','incompatibleResourcePacks:'):
                 if not line.startswith(key):continue
-                try:packs=[x for x in json.loads(line[len(key):]) if x not in ('file/lab-skin','file/botw-icons')]
+                try:packs=[x for x in json.loads(line[len(key):]) if x!='file/lab-skin' and (own or x!='file/botw-icons')]
                 except ValueError:packs=[]
                 # Only the list of chosen packs: a pack that is also in the other list is left out by the game for that start (route-324).
                 if wanted and key=='resourcePacks:':packs=(packs or ['vanilla'])+['file/lab-skin']
@@ -108,10 +110,11 @@ def main():
     # The game's own names of its creatures, read from the player's copy of the game (actor_names.py): the mod's
     # death messages name the creature that killed the player.
     import actor_names
-    names=actor_names.ensure()
+    own=os.environ.get('BOTWCRAFT_SAVAGEWIND')=='1'   # the mod reads them itself
+    names=None if own else actor_names.ensure()
     # The game's numbers of its weapons and armour (item_info.py): their attack and durability in Minecraft.
     import item_info
-    info=item_info.ensure()
+    info=None if own else item_info.ensure()
     command=[str(JAVA),f'-Dfabric.dli.config={config}','-Dfabric.dli.env=client',*([f'-Dbotwcraft.actorNames={names}'] if names else []),*([f'-Dbotwcraft.itemInfo={info}'] if info else []),f'-Dbotwcraft.walkableDegrees={degrees:g}',f'-Dbotwcraft.climbSpeed={climb:g}',
         '-Dfabric.dli.main=net.fabricmc.loader.impl.launch.knot.KnotClient',
         '-Dbotwcraft.link=Local\\BotwCraft_v1','-Dbotwcraft.quitWithBotw=true',
