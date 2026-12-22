@@ -29,6 +29,12 @@ public final class BotwFood {
 	/** The game's effects the bridge gives Link (CookEffectId): heat, cold and shock resistance, attack, defence, stealth, speed, flame guard. */
 	private static final Set<Integer> LINK_EFFECTS = Set.of(4, 5, 6, 10, 11, 12, 13, 16);
 
+	/** What Steve has from the last thing eaten: the game knows one such effect at a time, so the next one ends it. */
+	private record Mirrored(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> kind, int amplifier) {
+	}
+
+	private static final java.util.Map<java.util.UUID, Mirrored> LAST = new java.util.HashMap<>();
+
 	/** Whether BOTW's food rules hold for this player (on the server, or this machine's own client). */
 	public static boolean active(Player player) {
 		if (!BotwLink.active()) {
@@ -92,9 +98,18 @@ public final class BotwFood {
 				case 16 -> MobEffects.FIRE_RESISTANCE;
 				default -> null;
 			};
+			Mirrored last = LAST.remove(player.getUUID());
+			if (last != null && last.kind() != kind) {
+				var has = player.getEffect(last.kind());
+				if (has != null && has.getAmplifier() == last.amplifier()) { // else a stronger potion of Minecraft's: it stays
+					player.removeEffect(last.kind());
+					BotwCraft.LOG.info("BotwCraft: the game's effect {} ends {}", id, last.kind().getRegisteredName());
+				}
+			}
 			if (kind == null) {
 				return;
 			}
+			LAST.put(player.getUUID(), new Mirrored(kind, Math.min(level, 4) - 1));
 			player.addEffect(new MobEffectInstance(kind, ticks, Math.min(level, 4) - 1));
 			what = kind.getRegisteredName() + " " + level;
 		}
