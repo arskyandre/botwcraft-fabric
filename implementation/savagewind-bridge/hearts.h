@@ -49,18 +49,36 @@ static void falls(uint64_t now) {
     if (was != int(raise)) {was = raise; if (raise) toldAt = 0;}
     if (raise && now - toldAt >= 5000) {static bool noted = false; if (!noted) {noted = true; note("{\"event\":\"fall_height\",\"metres\":%.2f}", own);} toldAt = now; control::give({p::kInSafeFall, 0, int(own / float(kScale) * 100 + .5f), 0, 0});}
 }
+// What Link has eaten works on Steve too, where Minecraft has a match (BotwFood.mirror). The game keeps each effect that
+// works now on Link: a level, and the time left in its updates (30 a second). A time that rose is a thing just eaten, or
+// an effect a load brought back. It waits while a menu is open: Steve gets it when he leads again.
+struct Food {int id, place;}; constexpr Food kFoods[]{{13, 0}, {10, 5}, {11, 6}, {16, 9}};   // the game's effect id (speed, attack, defence, fireproof), its place in the lists
+constexpr uint64_t kFoodLevels = 0x1FF0, kFoodTimes = 0x1EDC;
+static void food(uint64_t actor) {
+    static uint64_t of = 0; static float left[std::size(kFoods)]{}; if (of != actor) {of = actor; for (auto& l : left) l = 0;}
+    for (size_t k = 0; k < std::size(kFoods); k++) {
+        int32_t level = 0; float time = 0; if (!get(actor + kFoodLevels + 4 * kFoods[k].place, level) || !get(actor + kFoodTimes + 12 * kFoods[k].place, time)) return;
+        if (!(time > 0 && time <= 1080000) || level < 1 || level > 9) {left[k] = 0; continue;}
+        if (time > left[k] + 30) {
+            if (control::mode != control::kLead) continue;
+            const int seconds = int(time / 30 + .5f); control::give({p::kInEffect, uint16_t(kFoods[k].id), level, seconds, 0}); note("{\"event\":\"effect_sent\",\"id\":%d,\"level\":%d,\"seconds\":%d}", kFoods[k].id, level, seconds);
+        }
+        left[k] = time;
+    }
+}
 // Once a frame, on the game's thread.
 static void frame() {
-    static uint64_t of = 0, anewAt = 0, hold = 0, askedMost = 0; static int32_t known = 0; static uint32_t healing = 0; static bool anew = false;
+    static uint64_t of = 0, anewAt = 0, hold = 0, askedMost = 0; static int32_t known = 0; static uint32_t healing = 0; static int32_t yellowNew = 0; static bool anew = false;
     const uint64_t actor = control::link, now = GetTickCount64(); uint64_t info = 0; float mostFloat = 0; int32_t life = 0; p::McState mc{};
     falls(now);
     if (!guarding() || !get(game::playerInfo, info) || !get(info + kMostLife, mostFloat) || !(mostFloat >= 4 && mostFloat <= 160) || !get(actor + control::kActorLife, life)) {of = 0; return;}
     const int32_t most = int32_t(mostFloat + .5f);
-    if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
-    if (life > known) {if (anew) anewAt = now; else healing += uint32_t(life - known);}
+    if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; yellowNew = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
+    if (life > known) {if (anew) anewAt = now; else {healing += uint32_t(life - known); if (life > most) yellowNew = std::min(life - most, 120);}}   // over his most life: yellow hearts
     known = life;
     if (control::mode != control::kLead || !control::minecraft(mc) || life <= 0) return;
     stamina(info, mc, now);
+    if (!anew) food(actor);
     auto keep = [&](int32_t value) {*reinterpret_cast<int32_t*>(actor + control::kActorLife) = value; known = value;};
     if (const uint64_t died = diedAt.exchange(0); died && now - died < 2000) {note("{\"event\":\"died\",\"cause\":%u,\"life\":%d}", cause.load(), life); keep(0); return;}   // Steve's death is Link's: the game plays its own
     if (const uint32_t q = owed.exchange(0)) {
@@ -73,6 +91,7 @@ static void frame() {
         control::give({p::kInLife, 0, red * 50, yellow * 50, 0}); note("{\"event\":\"life_sent\",\"life\":%d,\"most\":%d,\"steve\":%.2f}", life, most, mc.health);
     } return;}
     if (healing) {control::give({p::kInHeal, 0, int(healing) * 50, 0, 0}); note("{\"event\":\"heal_sent\",\"quarters\":%u}", healing); healing = 0; hold = now + 700;}
+    if (yellowNew) {control::give({p::kInEffect, 2, yellowNew, 0, 0}); note("{\"event\":\"yellow_sent\",\"quarters\":%d}", yellowNew); yellowNew = 0;}
     if (now < hold || !(mc.health > 0)) return;
     int32_t want = std::clamp(int32_t(std::ceil(mc.health * 2 - 1e-3f)), 1, most); if (want == most && mc.absorption > 0) want += std::min(int32_t(mc.absorption * 2 + .5f), 120);   // yellow hearts are life over the most
     if (want != life) keep(want);
