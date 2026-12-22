@@ -39,6 +39,8 @@ public final class BotwClient {
 	private static boolean teleportPending;
 	private static LocalPlayer lastPlayer;
 	private static Vec3 holdPos;
+	/** Put back where he was a moment ago (a menu of the game's, the map), in the air: the speed he goes on with. Null: any other place. */
+	private static Vec3 resumeVelocity;
 	private static Vec3 coverageHold;
 	private static Vec3 coverageVelocity;
 	private static Vec3 unlinkedHold;
@@ -293,7 +295,8 @@ public final class BotwClient {
 		// BOTW: the collision in the direction of travel is not ready yet (BOTW_HOLD). The world
 		// itself is unchanged, so this is not a loading screen: the player waits where they are and
 		// then continues with the velocity they had. Keys stay held and nothing is teleported.
-		if (sky.hold() && sky.inGame() && !sky.loading() && holdPos == null) {
+		// So too while a menu of the game's is open and its world stands still: a flight would go on without Link.
+		if ((sky.hold() || sky.menuOpen() && !player.isDeadOrDying()) && sky.inGame() && !sky.loading() && holdPos == null) {
 			if (coverageHold == null) {
 				coverageHold = player.position();
 				coverageVelocity = player.getDeltaMovement();
@@ -333,7 +336,7 @@ public final class BotwClient {
 		// Release once there is actual ground below (or after a timeout, e.g. when mid-air on purpose).
 		// Minecraft's own blocks carry the player as well: on a high tower there is no ground of the other game to wait for.
 		boolean onBlocks = !player.level().getBlockState(net.minecraft.core.BlockPos.containing(holdPos.x, holdPos.y - 0.1, holdPos.z)).isAir();
-		boolean ready = onBlocks || known && (BotwCollision.hasSolidBelow(bx, by, bz, 12) || System.currentTimeMillis() - holdSince > 6000);
+		boolean ready = onBlocks || known && (resumeVelocity != null || BotwCollision.hasSolidBelow(bx, by, bz, 12) || System.currentTimeMillis() - holdSince > 6000);
 		if (ready && sky.inGame() && !sky.loading()) {
 			// BOTW's feet can sit a fraction of a voxel inside our ground layer. Minecraft's
 			// collision never pushes you out of a shape, so you'd drop through: lift out first.
@@ -344,6 +347,10 @@ public final class BotwClient {
 				BotwCraft.LOG.info("BotwCraft: lifted player {} blocks out of the ground", String.format("%.3f", safe.y - holdPos.y));
 			}
 			holdPos = null;
+			if (resumeVelocity != null) {
+				player.setDeltaMovement(resumeVelocity);
+				resumeVelocity = null;
+			}
 			return;
 		}
 		player.setDeltaMovement(Vec3.ZERO);
@@ -372,6 +379,15 @@ public final class BotwClient {
 
 	private static void requestTeleport(Minecraft minecraft, double x, double y, double z, float yaw, float pitch) {
 		LocalPlayer player = minecraft.player;
+		if (player.onGround() || player.isDeadOrDying() || player.tickCount < 40 || holdPos != null && resumeVelocity == null || player.position().distanceToSqr(x, y, z) > 12 * 12) {
+			resumeVelocity = null;
+		} else if (coverageHold != null) {
+			resumeVelocity = coverageVelocity;
+		} else if (resumeVelocity == null) {
+			resumeVelocity = player.getDeltaMovement();
+		}
+		coverageHold = null;
+		coverageVelocity = null;
 		player.setPos(x, y, z);
 		player.setDeltaMovement(Vec3.ZERO);
 		player.resetFallDistance();

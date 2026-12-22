@@ -40,15 +40,26 @@ static std::mutex stageLock; static Stage stage;
 static Stage staged() {std::lock_guard g(stageLock); return stage;}
 static void put(const double* mc) {std::lock_guard g(stageLock); std::copy_n(mc, 3, stage.at); stage.teleport++; stage.waiting = true; stage.since = GetTickCount64();}
 
-static bool minecraft(p::McState& out) {
+// Steve's state as Minecraft wrote it last. Minecraft may be stopped in the middle of writing (Windows, or Java clearing its
+// memory): the state before that one goes on being his, for a second at most. One such frame once took Steve out of the
+// air: Link had the control again, and fell to his death.
+static bool readState(p::McState& out) {
     if (!ipcBase) return false;
     auto from = reinterpret_cast<p::McState*>(ipcBase + p::kOffMcState);
-    for (int i = 0; i < 4; i++) {
-        auto first = std::atomic_ref(from->seq).load(std::memory_order_acquire); if (first & 1) continue;
+    for (int i = 0; i < 400; i++) {   // some microseconds: a write is over sooner
+        auto first = std::atomic_ref(from->seq).load(std::memory_order_acquire); if (first & 1) {YieldProcessor(); continue;}
         memcpy(&out, from, sizeof(out)); std::atomic_thread_fence(std::memory_order_acquire);
         if (first == std::atomic_ref(from->seq).load(std::memory_order_relaxed)) return out.seq != 0;
     }
     return false;
+}
+
+static bool minecraft(p::McState& out) {   // the game's thread only
+    static p::McState last{}; static uint64_t at = 0; static bool missed = false; const uint64_t time = GetTickCount64();
+    if (readState(out)) {last = out; at = time; missed = false; return true;}
+    if (!at || !minecraftThere || time - at > 1000) return false;
+    if (!missed) {missed = true; note("{\"event\":\"state_kept\"}");}
+    out = last; return true;
 }
 
 // ---- the game's screens ---------------------------------------------------------------------------------------------
@@ -110,13 +121,16 @@ static bool onTrip() {const uint64_t since = trip.since; return since && GetTick
 static void go(const float* to) {std::copy_n(to, 3, trip.to); trip.since = GetTickCount64();}
 // Steve is let go when Minecraft has the ground he is put on: where Link stands, something under his feet; where he hangs in
 // the air or swims, the land around. Four seconds at most (nothing is there that the bridge can read). If he fell meanwhile, he is put back first.
+static double ledTo[3]{}; static uint32_t ledIn = ~0u;   // where Steve led last, and in which world
+static bool resumes(const double* link) {return ledIn == ground::epoch && std::hypot(link[0] - ledTo[0], link[1] - ledTo[1], link[2] - ledTo[2]) < 12;}
 static bool firmGround(const Stage& st, const double* link, const p::McState& mc, uint64_t time) {
     static uint64_t since = 0, last = 0; if (time - last > 1000) since = time;
     last = time; const auto f = ground::firmAt(); const bool here = std::hypot(f.at[0] - st.at[0], f.at[1] - st.at[1], f.at[2] - st.at[2]) < 1;
     const bool stands = !(linkState & (kInAir | kSwimming | kNotDriven)); const uint64_t waited = time - since;
     // Minecraft's own blocks carry him too (a tower, a bridge): there is no ground of the game's to wait for then.
     const bool carried = waited > 150 && (mc.flags & p::kMcOnGround);
-    const bool ready = carried || (here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > 1500));
+    // High in the air where he led a moment ago (a menu, the map): the land there is known, nothing has to come first.
+    const bool ready = carried || (here && f.sent && (stands ? f.drop < 1 : f.drop < 6 || waited > (resumes(link) ? 0 : 1500)));
     if (!ready && waited < (onTrip() ? 7500 : 4000)) return false;
     if (waited > 200 && std::hypot(link[0] - mc.curX, link[1] - mc.curY, link[2] - mc.curZ) > .3 && waited < 5000) {put(link); return false;}
     note("{\"event\":\"firm\",\"waited_ms\":%llu,\"ready\":%d,\"stands\":%d,\"drop\":%.3f}", (unsigned long long)waited, ready, stands, f.drop > 1e8 ? -1 : f.drop); last = 0; return true;
@@ -150,7 +164,7 @@ static void frame(const game::Sample& s) {
         if (tickClock::sample(mc, int64_t(s.qpc), f.QuadPart, feet, eye, used, ticks)) {
             a.valid = true; a.state = used; a.state.flags = mc.flags; a.state.cameraMode = mc.cameraMode; a.state.cameraDistance = mc.cameraDistance; a.state.fovDeg = mc.fovDeg;
             for (int k = 0; k < 3; k++) {a.mc[k] = feet[k]; a.feet[k] = toGame(feet[k], k);}
-            a.eyeHeight = float(eye * kScale);
+            a.eyeHeight = float(eye * kScale); std::copy_n(feet, 3, ledTo); ledIn = ground::epoch;
         }
         // The game put Link elsewhere by itself (a warp, back from a fall into nothing): Steve goes there.
         if (lastKnown) {
@@ -198,6 +212,16 @@ static void step(uint64_t) {
         for (int k = 0; k < 3; k++) {const float d = trip.to[k] - at[k]; place[k] += d; swept[k] += d; swept[4 + k] += d; velocity[k] = 0;}
         drove = false; return;
     }
+    // Link in the air while the control goes back to Steve: he hangs there, or he would fall (to his death) meanwhile. Five seconds at most.
+    static uint64_t hangs = 0; if (mode == kFollow && wanted && minecraftThere && (linkState & kInAir) && !(linkState & (kNotDriven | kSwimming))) {
+        const uint64_t time = GetTickCount64(); if (!hangs) {hangs = time; note("{\"event\":\"hangs\"}");}
+        if (time - hangs < 5000) {
+            const auto st = staged(); auto place = reinterpret_cast<float*>(body + kPlace), swept = reinterpret_cast<float*>(body + kSwept), velocity = reinterpret_cast<float*>(body + kLinear);
+            float d[3]; for (int k = 0; k < 3; k++) d[k] = float(toGame(st.at[k], k)) - at[k];
+            const bool near_ = std::hypot(d[0], d[1], d[2]) < 5; for (int k = 0; k < 3; k++) {if (near_) {place[k] += d[k]; swept[k] += d[k]; swept[4 + k] += d[k];} velocity[k] = 0;}
+            noFalseFall({}); drove = false; return;
+        }
+    } else if (mode != kFollow) hangs = 0;
     drove = false; if (mode != kLead || !a.valid) return;
     noFalseFall(a.state);
     float to[3], d[3]; for (int k = 0; k < 3; k++) {to[k] = float(a.feet[k]); d[k] = to[k] - at[k];}
