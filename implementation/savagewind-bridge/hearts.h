@@ -37,10 +37,23 @@ static void stamina(uint64_t info, const p::McState& mc, uint64_t now) {
     if (has != was) *reinterpret_cast<float*>(info + kStamina) = has;
     if (now - toldAt >= (std::abs(has - told[0]) >= 1 || most != told[1] ? 100u : 1000u)) {toldAt = now; told[0] = has; told[1] = most; control::give({p::kInStamina, 0, int(has * 10 + .5f), int(most * 10 + .5f), 0});}
 }
+// Steve falls as far without harm as Link does (20 metres): Link's own height, FallDamageStartHeight of his damage
+// parameters, is told to Minecraft in blocks. While Steve leads, the game itself hurts nobody for a fall: Minecraft does,
+// and the same fall would count twice.
+constexpr uint64_t kParameters = 0x570, kDamage = 0xd8, kFallHash = 0x688, kFallHeight = 0x698; constexpr uint32_t kFallName = 0x4CAF950A; constexpr float kNever = 1e6f;
+static void falls(uint64_t now) {
+    static float own = 0; static uint64_t toldAt = 0; static int was = -1; uint64_t parameters = 0, damage = 0; uint32_t name = 0; float height = 0;
+    if (!control::link || !get(control::link + kParameters, parameters) || !parameters || !get(parameters + kDamage, damage) || !damage || !get(damage + kFallHash, name) || name != kFallName || !get(damage + kFallHeight, height)) return;
+    if (height > 0 && height < 5000) own = height;   // else it is still raised, from before a load
+    const bool raise = own > 0 && control::mode == control::kLead; const float want = raise ? kNever : own; if (own > 0 && height != want) *reinterpret_cast<float*>(damage + kFallHeight) = want;
+    if (was != int(raise)) {was = raise; if (raise) toldAt = 0;}
+    if (raise && now - toldAt >= 5000) {static bool noted = false; if (!noted) {noted = true; note("{\"event\":\"fall_height\",\"metres\":%.2f}", own);} toldAt = now; control::give({p::kInSafeFall, 0, int(own / float(kScale) * 100 + .5f), 0, 0});}
+}
 // Once a frame, on the game's thread.
 static void frame() {
     static uint64_t of = 0, anewAt = 0, hold = 0, askedMost = 0; static int32_t known = 0; static uint32_t healing = 0; static bool anew = false;
     const uint64_t actor = control::link, now = GetTickCount64(); uint64_t info = 0; float mostFloat = 0; int32_t life = 0; p::McState mc{};
+    falls(now);
     if (!guarding() || !get(game::playerInfo, info) || !get(info + kMostLife, mostFloat) || !(mostFloat >= 4 && mostFloat <= 160) || !get(actor + control::kActorLife, life)) {of = 0; return;}
     const int32_t most = int32_t(mostFloat + .5f);
     if (of != actor || known <= 0) {if (life > 0) {anew = true; anewAt = now; healing = 0; owed = 0;} of = actor; known = life;}   // a load, or the game's own revive
